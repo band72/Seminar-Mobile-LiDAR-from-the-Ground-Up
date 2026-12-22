@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LIO-SAM Lidar Inertial Odometry via Smoothing & Mapping</title>
+  <meta name="description" content="Interactive LIO-SAM dashboard for visualizing LiDAR-Inertial Odometry, factor graphs, loop closures, and survey traverses.">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Three.js and OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  
+  <!-- GSAP for camera transition animations -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+  
+  <!-- CSS Styles -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="app-header">
+    <div class="logo-area">
+      <span class="logo-main">LIO-SAM</span>
+      <span class="logo-sub">Lidar Inertial Odometry via Smoothing & Mapping</span>
+    </div>
+    <div class="header-actions">
+      <button class="btn-header active" id="btn-tab-slam">SLAM VIEW</button>
+      <button class="btn-header" id="btn-tab-math"><i class="fa-solid fa-circle-info"></i> Math & Physics</button>
+    </div>
+  </header>
+
+  <!-- Main Grid Layout -->
+  <main class="app-layout">
+    
+    <!-- Viewport Container (Left/Center) -->
+    <div class="viewport-area">
+      <!-- 3D Canvas container -->
+      <div id="canvas-container"></div>
+      
+      <!-- Top-Left Floating Stats Overlay -->
+      <div class="floating-stats-grid">
+        <div class="stat-badge">
+          <div class="stat-lbl">FRAME</div>
+          <div class="stat-val accent-cyan" id="stat-frame">0</div>
+        </div>
+        <div class="stat-badge">
+          <div class="stat-lbl">IMU SAMPLES</div>
+          <div class="stat-val accent-orange" id="stat-imu">0</div>
+        </div>
+        <div class="stat-badge">
+          <div class="stat-lbl">KEYFRAMES</div>
+          <div class="stat-val accent-purple" id="stat-keyframes">0</div>
+        </div>
+        <div class="stat-badge">
+          <div class="stat-lbl">LOOP CLOSURES</div>
+          <div class="stat-val accent-magenta" id="stat-loops">0</div>
+        </div>
+        
+        <!-- RTK GNSS Lock Slider Indicator -->
+        <div class="rtk-status-container">
+          <div class="rtk-lbl">RTK GNSS</div>
+          <div class="rtk-track">
+            <div class="rtk-thumb" id="rtk-indicator"></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Bottom-Center Floating Status Bar -->
+      <div class="floating-status-bar" id="slam-status-bar">
+        <span class="status-icon"><i class="fa-solid fa-link"></i></span>
+        <span id="status-text">Status: Initialization complete. Waiting for motion...</span>
+      </div>
+    </div>
+    
+    <!-- Settings Panel (Right) -->
+    <aside class="settings-panel">
+      
+      <!-- SCENE Section -->
+      <div class="section-group">
+        <h3 class="section-title">SCENE</h3>
+        
+        <!-- Toggle button modes -->
+        <div class="scene-toggle-group">
+          <button class="scene-btn active" data-scene="slam">SLAM</button>
+          <button class="scene-btn" data-scene="factor">Factor Graph</button>
+          <button class="scene-btn" data-scene="traverse">Traverse</button>
+        </div>
+        
+        <!-- Control buttons -->
+        <div class="play-control-row">
+          <button class="btn-control play" id="btn-play-pause">
+            <i class="fa-solid fa-pause"></i> Pause
+          </button>
+        </div>
+        
+        <!-- Animation speed slider -->
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Animation Speed</span>
+            <span class="slider-value" id="val-anim-speed">1.0x</span>
+          </div>
+          <input type="range" id="input-anim-speed" min="0.1" max="3.0" step="0.1" value="1.0">
+        </div>
+      </div>
+      
+      <!-- SENSOR PROPERTIES Section -->
+      <div class="section-group">
+        <h3 class="section-title">SENSOR PROPERTIES</h3>
+        
+        <!-- LiDAR noise slider -->
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>LiDAR Noise (Accuracy)</span>
+            <span class="slider-value" id="val-lidar-noise">1 cm</span>
+          </div>
+          <input type="range" id="input-lidar-noise" min="0" max="15" step="1" value="1">
+        </div>
+        
+        <!-- IMU Update Rate slider -->
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>IMU Update Rate (Freq)</span>
+            <span class="slider-value" id="val-imu-freq">1000 Hz</span>
+          </div>
+          <input type="range" id="input-imu-freq" min="100" max="1000" step="100" value="1000">
+        </div>
+        
+        <!-- RTK Update Interval slider -->
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>RTK Update Interval</span>
+            <span class="slider-value" id="val-rtk-interval">2 sec</span>
+          </div>
+          <input type="range" id="input-rtk-interval" min="0.5" max="10" step="0.5" value="2">
+        </div>
+      </div>
+      
+      <!-- VISUALIZATION LAYERS Section -->
+      <div class="section-group">
+        <h3 class="section-title">VISUALIZATION LAYERS</h3>
+        
+        <div class="layer-list">
+          <label class="layer-item">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span class="bullet accent-cyan"></span>
+              <span>LiDAR Rays</span>
+            </div>
+            <input type="checkbox" id="layer-lidar-rays" checked>
+          </label>
+          
+          <label class="layer-item">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span class="bullet accent-orange"></span>
+              <span>IMU Prediction</span>
+            </div>
+            <input type="checkbox" id="layer-imu-pred" checked>
+          </label>
+          
+          <label class="layer-item">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span class="bullet accent-green"></span>
+              <span>Point Cloud</span>
+            </div>
+            <input type="checkbox" id="layer-point-cloud" checked>
+          </label>
+          
+          <label class="layer-item">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span class="bullet accent-purple"></span>
+              <span>Keyframes</span>
+            </div>
+            <input type="checkbox" id="layer-keyframes" checked>
+          </label>
+          
+          <label class="layer-item">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span class="bullet accent-yellow"></span>
+              <span>Survey Traverse</span>
+            </div>
+            <input type="checkbox" id="layer-traverse" checked>
+          </label>
+        </div>
+      </div>
+      
+    </aside>
+  </main>
+
+  <!-- Math & Physics Modal Backdrop -->
+  <div class="modal-backdrop" id="math-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>LIO-SAM Pose Estimation & Smoothing Math</h2>
+        <button class="modal-close-btn" id="btn-close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <h3>1. LiDAR Scan Matching (ICP & NDT)</h3>
+        <p>Aligns the current point cloud scan $P_t$ to the local map $M_{t-1}$ to estimate the relative transformation. The ICP optimization objective is:</p>
+        <div class="math-block">
+          \[\min_{\mathbf{T}} \sum_{i} \left\| \mathbf{T}\mathbf{p}_i - \mathbf{q}_i \right\|^2\]
+        </div>
+        <p>When the environment lacks features (like a uniform corridor or tunnel), scan matching becomes degenerate along the uniform axis, causing position variance to inflate ($\sigma_Y^2 \to \infty$).</p>
+
+        <h3>2. IMU Pre-integration & Dead Reckoning</h3>
+        <p>Integrates high-frequency accelerometer and gyroscope measurements to predict state trajectory between LiDAR scans. Pose is updated via:</p>
+        <div class="math-block">
+          \[\mathbf{x}_t = \mathbf{x}_{t-1} + \mathbf{v}_{t-1}\Delta t + \iint \mathbf{R}_t (\mathbf{a}_t - \mathbf{b}_a)\mathrm{d}t^2\]
+        </div>
+        <p>Without external position corrections, the sensor bias $\mathbf{b}_a$ accumulates quadratically over time ($O(t^2)$), leading to dead reckoning trajectory drift.</p>
+
+        <h3>3. Factor Graph Pose Optimization</h3>
+        <p>Formulates pose estimation as a factor graph. When the vehicle returns to a previously mapped location, loop closures create relative constraints that tie distant pose factors together. The global optimizer solves the non-linear least squares problem to compute the optimal trajectory:</p>
+        <div class="math-block">
+          \[\min_{\mathcal{X}} \sum_{j} \left\| r_j(\mathcal{X}_j) \right\|_{\mathbf{\Sigma}_j}^2\]
+        </div>
+        <p>Loop closures distribute accumulated drift error along the loop back to zero and recalculate keyframe position coordinates.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
