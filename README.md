@@ -65,7 +65,7 @@ All PDFs are compressed for download. The Reference Book, module PDFs and Projec
 
 | # | Module | Source | PDF | Notes | Video |
 |---|--------|--------|-----|-------|-------|
-| i | [Background](docs/supplementary/Why_Understanding_Your_Trajectory_Matters_in_3D_Modeling.pdf) | | | |
+| 0 | [Background](docs/supplementary/Why_Understanding_Your_Trajectory_Matters_in_3D_Modeling.pdf) | | | |
 | 1 | [What Is LiDAR?](tex/ch01_intro.tex) | [`ch01_intro.tex`](tex/ch01_intro.tex) | [📄 PDF](docs/modules/Module_01_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_01.pdf) |
 | 2 | [The Math Toolkit](tex/ch02_math.tex) | [`ch02_math.tex`](tex/ch02_math.tex) | [📄 PDF](docs/modules/Module_02_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_02.pdf) |
 | 3 | [Measuring Distance with Light](tex/ch03_tof.tex) | [`ch03_tof.tex`](tex/ch03_tof.tex) | [📄 PDF](docs/modules/Module_03_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_03.pdf) |
