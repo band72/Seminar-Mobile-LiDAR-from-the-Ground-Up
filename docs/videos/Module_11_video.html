@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Module 11: Scan Matching: Fitting Clouds Together</title>
+<style>
+:root{--bg:#0f1720;--panel:#17222e;--ink:#e8eef4;--mut:#93a4b5;--true:#4fd1a5;--est:#ff6b6b;--band:#4fd1a544;--acc:#ffd166}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:14px 18px;border-bottom:1px solid #263544}
+h1{margin:0;font-size:19px}.link{margin-top:6px;color:var(--acc)}
+main{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;padding:12px 18px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border-radius:10px;padding:10px}
+canvas{width:100%;display:block;background:#0b121a;border-radius:6px}
+.cap{min-height:3.2em;padding:10px 14px;background:#1d2c3b;border-left:4px solid var(--acc);margin:0 18px 6px;border-radius:6px}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+.ctl b{color:var(--ink)}input[type=range]{width:100%}
+.bar{display:flex;gap:8px;align-items:center;padding:0 18px 8px;flex-wrap:wrap}
+button{background:#2a4258;color:var(--ink);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{background:#365673}
+.stats{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;padding:6px 2px}
+.stats span b{font-size:17px}.ok{color:var(--true)}.bad{color:var(--est)}
+.leg{font-size:12px;color:var(--mut)}
+</style></head><body>
+<header><h1 id="t"></h1><div class="link" id="link"></div></header>
+<div class="cap" id="cap"></div>
+<div class="bar"><button id="play">⏸ Pause</button><button id="rst">⟲ Restart</button>
+<input type="range" id="scrub" min="0" max="1000" value="0" style="flex:1;min-width:140px">
+<button id="reset2">Reset sliders</button></div>
+<main>
+ <div class="card"><canvas id="map" width="640" height="440"></canvas>
+  <div class="leg"><span style="color:var(--true)">━ true trajectory</span> &nbsp; <span style="color:var(--est)">━ estimated trajectory (error exaggerated, see ×)</span> &nbsp; shaded = GNSS outage</div></div>
+ <div class="card"><canvas id="wall" width="640" height="300"></canvas>
+  <div class="leg">Wall ribbon: error of each scanned wall point across the wall (cm) along the run. Green band = ±tolerance.</div>
+  <div class="stats" id="stats"></div></div>
+ <div class="card" style="grid-column:1/-1"><div class="ctl" id="ctl"></div></div>
+</main>
+<script>
+const CFG={"n": 11, "title": "Scan Matching: Fitting Clouds Together", "link": "Scan matching aligns clouds to correct the trajectory step by step. Poor overlap gives a poor correction.", "caps": ["ICP and NDT slide one scan onto another to find the best-fit pose change.", "Each match is a small correction to the trajectory, but each match also has its own error.", "Raise Range noise: matches get noisy. Raise SLAM correction: drift is pulled back but a noisy match leaves jitter."], "sliders": [{"key": "slam", "label": "SLAM / loop-closure correction", "min": 0, "max": 100, "step": 1, "def": 0, "unit": "%"}, {"key": "range", "label": "Range noise (1\u03c3)", "min": 0, "max": 5, "step": 0.1, "def": 1.0, "unit": "cm"}, {"key": "outage", "label": "GNSS outage length", "min": 0, "max": 60, "step": 1, "def": 25, "unit": "s"}], "hidden": {"angle": 2.0, "gnss": 2.0, "gyro": 1.0, "sync": 0, "lever": 0, "bore": 0, "speed": 8, "reach": 30}};
+const TOL=5; // cm tolerance band (stand-in for a project accuracy spec)
+const $=id=>document.getElementById(id);
+$('t').textContent='Module '+CFG.n+': '+CFG.title;
+$('link').textContent='Trajectory link: '+CFG.link;
+// ---- parameters
+const P={}; Object.assign(P,CFG.hidden);
+const defs={};
+CFG.sliders.forEach(s=>{P[s.key]=s.def;defs[s.key]=s.def;
+ const d=document.createElement('div');
+ d.innerHTML=`<label>${s.label}<b id="v_${s.key}"></b></label><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}">`;
+ $('ctl').appendChild(d);
+ const i=d.querySelector('input');
+ const upd=()=>{P[s.key]=+i.value;$('v_'+s.key).textContent=i.value+' '+s.unit;recompute();};
+ i.addEventListener('input',upd);$('v_'+s.key).textContent=s.def+' '+s.unit;});
+$('reset2').onclick=()=>{CFG.sliders.forEach(s=>{const i=$('s_'+s.key);i.value=s.def;P[s.key]=s.def;$('v_'+s.key).textContent=s.def+' '+s.unit});recompute();};
+// ---- deterministic noise
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185*r())}
+// ---- true path: closed route, ~ 600 m
+const N=300, L=600;
+const pts=[];for(let i=0;i<=N;i++){const u=i/N*2*Math.PI;
+ pts.push({x:140*Math.sin(u)*(1+0.25*Math.cos(u)),y:90*Math.sin(u)*Math.cos(u)*1.2-20*Math.cos(u)+0});}
+const seg=[];let tot=0;for(let i=0;i<=N;i++){seg.push(tot);if(i<N)tot+=Math.hypot(pts[i+1].x-pts[i].x,pts[i+1].y-pts[i].y);}
+const head=pts.map((p,i)=>{const a=pts[Math.min(i+1,N)],b=pts[Math.max(i-1,0)];return Math.atan2(a.y-b.y,a.x-b.x)});
+// ---- error model (per sample), returns est positions and wall errors (cm)
+let est=[],wallErr=[],errMag=[],outS=0,outE=0,rms=0,mx=0,pass=0;
+let noiseG=[],noiseR=[];
+(function(){const r=rng(7),r2=rng(11);let g=0;for(let i=0;i<=N;i++){g=0.85*g+0.53*gauss(r);noiseG.push([g,0.85*0+gauss(r)*0.0+g*0.6+gauss(r2)*0.5]);}
+ for(let k=0;k<2000;k++)noiseR.push(gauss(r2));})();
+function recompute(){
+ const v=P.speed, T=tot/v;
+ const o0=0.4*T, o1=Math.min(T*0.8,o0+P.outage);
+ outS=o0/T;outE=o1/T;
+ const gyro=P.gyro*4.848e-6;       // rad/s
+ const ab=0.0005*(1+P.gyro/10);     // m/s^2, accel bias scales with IMU grade
+ const corr=1-0.92*P.slam/100;     // SLAM/loop-closure pulls drift back
+ const gcorr=1-0.5*P.slam/100;
+ est=[];wallErr=[];errMag=[];let sum=0;mx=0;pass=0;
+ for(let i=0;i<=N;i++){
+  const t=seg[i]/v, h=head[i];
+  // GNSS noise (m)
+  let ex=gcorr*P.gnss/100*noiseG[i][0], ey=gcorr*P.gnss/100*noiseG[i][1];
+  // outage drift: grows ~ tau^2, then GNSS re-acquires and drift fades out over 5 s
+  let tau=0,fade=1;
+  if(P.outage>0&&t>o0){tau=Math.min(t,o1)-o0;if(t>o1)fade=Math.max(0,1-(t-o1)/5);}
+  let hd=gyro*tau;                               // heading error rad
+  let dr=(0.5*ab*tau*tau+0.5*v*gyro*tau*tau)*corr*fade;
+  const nx=-Math.sin(h),ny=Math.cos(h);          // left normal
+  ex+=nx*dr;ey+=ny*dr;
+  hd*=corr*fade;
+  // timing: along-track shift
+  const dt=P.sync/1000;ex+=Math.cos(h)*v*dt;ey+=Math.sin(h)*v*dt;
+  // lever arm: error rotates with heading (scanner-offset body frame)
+  const lv=P.lever/100;ex+=lv*Math.cos(h+0.9);ey+=lv*Math.sin(h+0.9);
+  est.push({x:pts[i].x+ex,y:pts[i].y+ey,ex,ey});
+  // cross-wall component (wall on right: normal = right normal)
+  const rn={x:Math.sin(h),y:-Math.cos(h)};
+  let w=(ex*rn.x+ey*rn.y)*100;                   // cm
+  const ang=(P.angle+P.bore)*1.745e-5+hd;        // rad (mdeg -> rad)
+  w+=P.reach*100*ang*(0.6+0.4*Math.cos(i*0.07)); // lever effect of angular error
+  w+=P.range*noiseR[(i*7)%2000]*(1+P.reach/60);
+  wallErr.push(w);sum+=w*w;if(Math.abs(w)>mx)mx=Math.abs(w);if(Math.abs(w)<=TOL)pass++;
+  errMag.push(Math.hypot(ex,ey)*100);
+ }
+ rms=Math.sqrt(sum/(N+1));draw();
+}
+// ---- drawing
+const mapC=$('map'),mx_=mapC.getContext('2d'),wC=$('wall'),wx=wC.getContext('2d');
+let prog=0,playing=true,last=performance.now();
+function exag(){const m=Math.max(...errMag);return m<=0.001?1:Math.max(1,Math.min(400,Math.round(25/Math.max(m/100,0.05))));}
+function draw(){
+ const cur=Math.floor(prog*N);
+ // map
+ const W=mapC.width,H=mapC.height;mx_.clearRect(0,0,W,H);
+ const sc=Math.min(W/340,H/260),cx=W/2,cy=H/2;
+ const X=p=>cx+p.x*sc,Y=p=>cy-p.y*sc;
+ // outage shading
+ if(P.outage>0){const a=Math.floor(outS*N),b=Math.floor(outE*N);mx_.strokeStyle='#ffd16655';mx_.lineWidth=16;mx_.beginPath();
+  for(let i=a;i<=b;i++)i==a?mx_.moveTo(X(pts[i]),Y(pts[i])):mx_.lineTo(X(pts[i]),Y(pts[i]));mx_.stroke();}
+ mx_.lineWidth=2;mx_.strokeStyle='#4fd1a5';mx_.beginPath();
+ pts.forEach((p,i)=>i?mx_.lineTo(X(p),Y(p)):mx_.moveTo(X(p),Y(p)));mx_.stroke();
+ const E=exag();mx_.strokeStyle='#ff6b6b';mx_.lineWidth=1.5;mx_.beginPath();
+ for(let i=0;i<=cur;i++){const q={x:pts[i].x+est[i].ex*E,y:pts[i].y+est[i].ey*E};i?mx_.lineTo(X(q),Y(q)):mx_.moveTo(X(q),Y(q));}mx_.stroke();
+ // wall points to the right of estimated path, with cross error visible (magnified)
+ mx_.fillStyle='#8ecdf7';
+ for(let i=0;i<=cur;i+=2){const h=head[i],rn={x:Math.sin(h),y:-Math.cos(h)},d=P.reach*0.35;
+  const q={x:pts[i].x+rn.x*d+rn.x*wallErr[i]/100*E,y:pts[i].y+rn.y*d+rn.y*wallErr[i]/100*E};mx_.fillRect(X(q)-1,Y(q)-1,2,2);}
+ const c=pts[cur];mx_.fillStyle='#fff';mx_.beginPath();mx_.arc(X(c),Y(c),5,0,7);mx_.fill();
+ mx_.fillStyle='#93a4b5';mx_.font='12px sans-serif';mx_.fillText('error exaggeration ×'+E,10,H-10);
+ // wall ribbon
+ const w=wC.width,h=wC.height;wx.clearRect(0,0,w,h);
+ const span=Math.max(15,Math.ceil(Math.max(mx,TOL*1.5)/5)*5), y0=h/2, ys=(h/2-18)/span;
+ wx.fillStyle='#4fd1a533';wx.fillRect(40,y0-TOL*ys,w-50,2*TOL*ys);
+ wx.strokeStyle='#445';wx.lineWidth=1;wx.beginPath();wx.moveTo(40,y0);wx.lineTo(w-10,y0);wx.stroke();
+ wx.fillStyle='#93a4b5';wx.font='11px sans-serif';
+ [-span,-TOL,0,TOL,span].forEach(v=>wx.fillText(v+' cm',2,y0-v*ys+4));
+ for(let i=0;i<=cur;i++){const x=40+(w-50)*i/N;wx.fillStyle=Math.abs(wallErr[i])<=TOL?'#8ecdf7':'#ff6b6b';
+  wx.fillRect(x,y0-wallErr[i]*ys,2,2);}
+ // stats
+ const pp=100*pass/(N+1),good=pp>=95;
+ $('stats').innerHTML=`<span>RMS wall error <b>${rms.toFixed(1)} cm</b></span><span>Worst <b>${mx.toFixed(1)} cm</b></span><span>Within ±${TOL} cm <b class="${good?'ok':'bad'}">${pp.toFixed(0)}%</b></span><span class="${good?'ok':'bad'}"><b>${good?'PASS':'FAIL'}</b> (≥95% in tolerance)</span>`;
+ // caption
+ const k=Math.min(CFG.caps.length-1,Math.floor(prog*CFG.caps.length));$('cap').textContent=(k+1)+'/'+CFG.caps.length+'  '+CFG.caps[k];
+ $('scrub').value=Math.round(prog*1000);
+}
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'⏸ Pause':'▶ Play'};
+$('rst').onclick=()=>{prog=0;playing=true;$('play').textContent='⏸ Pause'};
+$('scrub').oninput=e=>{prog=e.target.value/1000;playing=false;$('play').textContent='▶ Play';draw()};
+function loop(t){const dt=(t-last)/1000;last=t;if(playing){prog+=dt/18;if(prog>=1){prog=1;playing=false;$('play').textContent='▶ Play';}draw();}requestAnimationFrame(loop)}
+recompute();requestAnimationFrame(loop);
+</script></body></html>
