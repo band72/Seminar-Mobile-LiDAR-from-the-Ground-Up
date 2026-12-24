@@ -9,7 +9,7 @@ os.makedirs(OUT, exist_ok=True)
 
 # slider pool: key -> (label, min, max, step, default, unit)
 POOL = {
- "range":  ("Range noise (1σ)", 0, 5, 0.1, 1.0, "cm"),
+ "range":  ("Range noise (1σ)", 0, 5, 0.1, 0.6, "cm"),
  "angle":  ("Beam/encoder angle error", 0, 20, 0.5, 2.0, "mdeg"),
  "gnss":   ("GNSS position noise (1σ)", 0, 50, 1, 2.0, "cm"),
  "outage": ("GNSS outage length", 0, 60, 1, 0, "s"),
@@ -157,6 +157,36 @@ M = [
    "Goal: keep the ribbon inside the tolerance band across the whole run, the way your checkpoint report must."]),
 ]
 
+
+# signature view per module (see SC{} in video_template.html)
+SCENE = {1:"budget",2:"lever",3:"tof",4:"footprint",5:"lever",6:"frames",7:"imu",8:"timing",9:"calib",
+         10:"curve",11:"curve",12:"curve",13:"budget",14:"budget",15:"tof",16:"imu",17:"tof",18:"curve",
+         19:"budget",20:"budget",21:"curve"}
+# "Show me" settings: slider values + the point to notice
+DEMO = {
+ 1:({"gnss":30,"reach":60},"GNSS noise 30 cm: the scanner measures the same wall, but the ribbon smears and fails."),
+ 2:({"angle":15,"reach":100},"15 mdeg is harmless up close but about 2.6 cm at 100 m. Compare the three ranges in the panel."),
+ 3:({"range":1,"gnss":20},"Range noise is 1 cm but trajectory error is far larger. Trajectory is the error to fix."),
+ 4:({"reach":90,"range":3},"At 90 m the footprint is wide and noisy, and a pose error shifts it further."),
+ 5:({"angle":20,"reach":100},"Same angle error, longer range, bigger lateral error: range × angle."),
+ 6:({"bore":40,"reach":80},"A 40 mdeg orientation error becomes several cm at 80 m. Watch the 'Vehicle' link."),
+ 7:({"gyro":40,"outage":40,"speed":8},"Poor gyro + 40 s GNSS outage: drift grows with time squared and the run fails."),
+ 8:({"sync":15,"speed":18},"15 ms at 18 m/s shifts every point about 27 cm along the track."),
+ 9:({"lever":15,"bore":40,"reach":70},"The lever-arm error rotates with every turn; boresight grows with range."),
+ 10:({"outage":45,"gyro":10,"slam":85},"A 45 s outage drifts (dashed), but SLAM pulls the trajectory back (solid)."),
+ 11:({"slam":80,"range":4,"outage":40},"Noisy matches (range 4 cm) leave jitter even when drift is pulled back."),
+ 12:({"gnss":20,"gyro":10,"slam":70,"outage":40},"The graph blends noisy GNSS, IMU drift and scan matching into one trajectory."),
+ 13:({"gnss":8,"outage":40,"slam":0},"This run FAILS the ±5 cm check. The checkpoints would expose the trajectory."),
+ 14:({"range":2,"angle":10,"gnss":10,"sync":6,"lever":8},"GNSS dominates the budget. Halving range noise would barely help."),
+ 15:({"range":3,"reach":60,"slam":0},"The sensor floor is a couple of cm. With SLAM only, the trajectory sets the rest."),
+ 16:({"gyro":30,"outage":45},"A 30°/h IMU in a 45 s outage far exceeds tolerance. Tactical grade stays inside it."),
+ 17:({"range":0.3,"gnss":2,"gyro":5,"outage":30},"Range is 3 mm, yet the run still fails, because of the trajectory."),
+ 18:({"slam":90,"gnss":3,"outage":40},"Processing pulls the trajectory back inside tolerance. Compare dashed and solid."),
+ 19:({"gnss":3,"lever":12,"slam":0},"A 12 cm systematic shift is a datum or calibration error. Only control catches it."),
+ 20:({"gnss":4,"outage":50,"slam":0},"A 50 s outage on a short IMU: document it, add control, or change the plan."),
+ 21:({"gnss":3,"outage":45,"gyro":15,"slam":60,"sync":4},"Capstone: all error sources together. Tune them until the ribbon passes."),
+}
+
 TEMPLATE = open(os.path.join(ROOT, "scripts", "video_template.html"), encoding="utf-8").read()
 
 for n, title, link, keys, caps in M:
@@ -168,7 +198,10 @@ for n, title, link, keys, caps in M:
     hidden = {k: POOL[k][4] for k in POOL if k not in keys}
     # a sensible starting condition so the lesson is visible on first play
     start = {"outage": 25 if "outage" in keys and n in (7,10,11,12,16,17,18,20,21) else None}
-    cfg = {"n": n, "title": title, "link": link, "caps": caps, "sliders": sl, "hidden": hidden}
+    dset,dmsg = DEMO[n]
+    bad=[k for k in dset if k not in keys]
+    assert not bad,(n,bad)
+    cfg = {"scene": SCENE[n], "demo": {"set": dset, "msg": dmsg}, "n": n, "title": title, "link": link, "caps": caps, "sliders": sl, "hidden": hidden}
     if start["outage"]:
         for s in sl:
             if s["key"] == "outage": s["def"] = start["outage"]
