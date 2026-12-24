@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video 5: From Angles and Distance to X, Y, Z</title>
+<style>
+:root{--bg:#0f1720;--panel:#17222e;--ink:#e8eef4;--mut:#93a4b5;--acc:#ffd166;--ok:#4fd1a5;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:12px 18px 10px;border-bottom:1px solid #263544;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.chip{background:var(--acc);color:#1b1b1b;font-weight:700;border-radius:8px;padding:6px 12px;font-size:18px;white-space:nowrap}
+h1{margin:0;font-size:19px}.big{color:var(--acc);margin-top:3px}
+.wrap{max-width:1100px;margin:0 auto;padding:10px 18px}
+.cap{min-height:3.1em;padding:9px 14px;background:#1d2c3b;border-left:4px solid var(--acc);border-radius:6px;margin-bottom:8px}
+.cap b{color:var(--acc)}
+.demo{padding:8px 14px;border-radius:6px;background:#2b2a17;border-left:4px solid var(--acc);display:none;margin-bottom:8px;font-size:14px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+button{background:#2a4258;color:var(--ink);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{background:#365673}#show{background:#8a6d10}#show:hover{background:#a8840f}
+canvas{width:100%;display:block;background:#0b121a;border-radius:8px}
+.link{margin:8px 0;padding:10px 14px;border-radius:8px;background:#13283a;border:1px solid #2f5878}
+.link .h{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8ecdf7;margin-bottom:2px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 20px;background:var(--panel);border-radius:8px;padding:10px 14px}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.ctl b{color:var(--ink)}
+input[type=range]{width:100%}
+.steps{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.steps span{font-size:12px;padding:3px 9px;border-radius:99px;background:#1d2c3b;color:var(--mut);cursor:pointer}
+.steps span.on{background:var(--acc);color:#1b1b1b}
+footer{color:var(--mut);font-size:12px;padding:6px 18px 18px;max-width:1100px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){#play{display:none}}
+</style></head><body>
+<header><div class="chip">Video 5</div><div><h1>Module 5: From Angles and Distance to X, Y, Z</h1><div class="big">Big idea: A turn, a tilt and a distance tell you exactly where a dot is.</div></div></header>
+<div class="wrap">
+ <div class="steps" id="steps"></div>
+ <div class="cap" id="cap"></div>
+ <div class="demo" id="demo"></div>
+ <div class="bar"><button id="show">★ Show me</button><button id="play">⏸ Pause</button><button id="rst">⟲ Restart</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" style="flex:1;min-width:140px" aria-label="Timeline"><button id="reset">Reset sliders</button></div>
+ <canvas id="cv" role="img" aria-label="Animated simulation for module 5"></canvas>
+ <div class="link"><div class="h">Trajectory link</div><div id="link"></div></div>
+ <div class="ctl" id="ctl"></div>
+</div>
+<footer>Teaching simulation for <i>LiDAR from the Ground Up</i>. The models are simplified to show the idea; use the module text and current datasheets for real numbers.</footer>
+<script>
+// ===================== shared player =====================
+const W=960,H=500,cv=document.getElementById('cv'),g=cv.getContext('2d');
+(function(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;cv.style.aspectRatio=W+'/'+H;g.scale(d,d);})();
+const $=id=>document.getElementById(id);
+const C={truth:'#4fd1a5',est:'#ff6b6b',pt:'#8ecdf7',acc:'#ffd166',mut:'#93a4b5',ink:'#e8eef4',grid:'#26323f',warn:'#ffb347',pur:'#c39bff',panel:'#121c26',bad:'#ff6b6b',ok:'#4fd1a5'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u<0?0:u>1?1:u*u*(3-2*u);
+const D2R=Math.PI/180;
+function fmt(v,d){return (+v).toFixed(d==null?1:d)}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185307*r())}
+function txt(s,x,y,o){o=o||{};g.fillStyle=o.c||C.ink;g.font=(o.b?'600 ':'')+(o.sz||13)+'px system-ui,sans-serif';g.textAlign=o.al||'left';g.textBaseline=o.bl||'alphabetic';g.fillText(s,x,y);g.textAlign='left';g.textBaseline='alphabetic';}
+function line(pts,c,w,dash){if(pts.length<2)return;g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke();g.setLineDash([]);}
+function seg(x1,y1,x2,y2,c,w,dash){line([[x1,y1],[x2,y2]],c,w,dash)}
+function arrow(x1,y1,x2,y2,c,w){seg(x1,y1,x2,y2,c,w||2);const a=Math.atan2(y2-y1,x2-x1),s=8;g.fillStyle=c;g.beginPath();g.moveTo(x2,y2);g.lineTo(x2-s*Math.cos(a-0.4),y2-s*Math.sin(a-0.4));g.lineTo(x2-s*Math.cos(a+0.4),y2-s*Math.sin(a+0.4));g.fill();}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+function ring(x,y,r,c,w,dash){g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.arc(x,y,Math.max(0.1,r),0,7);g.stroke();g.setLineDash([]);}
+function box(x,y,w,h,c,stroke){if(c){g.fillStyle=c;g.fillRect(x,y,w,h);}if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.strokeRect(x,y,w,h);}}
+function panel(x,y,w,h,title){g.fillStyle=C.panel;g.fillRect(x,y,w,h);g.strokeStyle='#22313f';g.lineWidth=1;g.strokeRect(x+.5,y+.5,w-1,h-1);if(title)txt(title,x+10,y+18,{c:C.acc,sz:13,b:1});}
+// top-down car: x,y centre, a heading (rad, screen coords), s scale
+function car(x,y,a,s,col,ghost){s=s||1;g.save();g.translate(x,y);g.rotate(a);g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(-14*s,-7*s,28*s,14*s);g.fillStyle='#0b121a';g.fillRect(4*s,-5*s,6*s,10*s);g.restore();g.globalAlpha=1;}
+// side-view car on a road line, x = centre, y = road
+function sidecar(x,y,s,col,ghost){s=s||1;g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(x-26*s,y-16*s,52*s,11*s);g.fillRect(x-14*s,y-25*s,30*s,10*s);dot(x-15*s,y-4*s,5*s,'#555');dot(x+15*s,y-4*s,5*s,'#555');g.fillStyle=C.acc;g.fillRect(x-3*s,y-31*s,8*s,6*s);g.globalAlpha=1;}
+// ray vs list of segments [[x1,y1,x2,y2],...]
+function raycast(ox,oy,ang,segs,maxd){const dx=Math.cos(ang),dy=Math.sin(ang);let best=maxd||1e9,hit=null;
+ for(const s of segs){const ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-9)continue;
+  const tt=((s[0]-ox)*ey-(s[1]-oy)*ex)/den,u=((s[0]-ox)*dy-(s[1]-oy)*dx)/den;if(tt>0.01&&u>=0&&u<=1&&tt<best){best=tt;hit=s;}}
+ return hit?{x:ox+dx*best,y:oy+dy*best,d:best,s:hit}:null;}
+function hbar(x,y,w,label,val,max,col,unit,lw){lw=lw||150;txt(label,x,y+13,{c:'#cbd6e0',sz:12});box(x+lw,y,w-lw-70,16,'#223344');box(x+lw,y,(w-lw-70)*clamp(val/max,0,1),16,col);txt(fmt(val,val<10?2:1)+' '+(unit||''),x+w-64,y+13,{sz:12});}
+function axes(x,y,w,h,xl,yl){seg(x,y+h,x+w,y+h,'#445');seg(x,y,x,y+h,'#445');if(xl)txt(xl,x+w,y+h+16,{c:C.mut,sz:11,al:'right'});if(yl)txt(yl,x+4,y+10,{c:C.mut,sz:11});}
+// ===================== scene =====================
+// Video 5 - From Angles and Distance to X, Y, Z : turn + tilt + distance -> XYZ (scanner frame); speed spreads lines.
+function proj(x,y,z){return [210+x*12-y*7,330+y*4-z*12+x*3];}
+const SCENE={dur:24,
+ caps:[["Turn","Start facing forward (X). Turn left or right: that is the azimuth."],
+  ["Tilt","Look up or down: that is the elevation."],
+  ["Distance → X, Y, Z","Walk the distance. Triangle math gives forward, sideways and up: x = r·cos(tilt)·cos(turn), y = r·cos(tilt)·sin(turn), z = r·sin(tilt)."],
+  ["Lines on the road","The scanner spins about 10 times a second while the car drives. Each turn draws one line; faster driving spreads the lines apart. Each line is placed using the trajectory pose at that instant."]],
+ sliders:[{key:"az",label:"Turn (azimuth)",min:-80,max:80,step:1,def:30,unit:"°"},
+  {key:"el",label:"Tilt (elevation)",min:-30,max:60,step:1,def:20,unit:"°"},
+  {key:"r",label:"Distance",min:2,max:25,step:0.5,def:15,unit:"m"},
+  {key:"v",label:"Car speed",min:2,max:30,step:1,def:10,unit:"m/s"}],
+ demo:{set:{az:-45,el:40,r:20,v:30},msg:"At 30 m/s the scan lines are 3 m apart on the road, so a small object between lines is missed. Turn and tilt move the dot in X, Y and Z.",at:0.85},
+ draw(t,P){
+  const ph=t*4,a=P.az*D2R*clamp(ph,0,1),e=P.el*D2R*clamp(ph-1,0,1),r=P.r*clamp(ph-2,0.25,1);
+  panel(10,10,460,480,'Scanner frame');
+  const O=proj(0,0,0);[[18,0,0,'X forward',C.est],[0,14,0,'Y left',C.truth],[0,0,14,'Z up',C.pt]].forEach(q=>{const p=proj(q[0],q[1],q[2]);arrow(O[0],O[1],p[0],p[1],q[4],2);txt(q[3],p[0]+4,p[1]-4,{c:q[4],sz:12});});
+  const x=r*Math.cos(e)*Math.cos(a),y=r*Math.cos(e)*Math.sin(a),z=r*Math.sin(e);
+  const G=proj(x,y,0),Pt=proj(x,y,z);seg(O[0],O[1],G[0],G[1],C.mut,1,[4,3]);seg(G[0],G[1],Pt[0],Pt[1],C.mut,1,[4,3]);
+  const Gx=proj(x,0,0);seg(Gx[0],Gx[1],G[0],G[1],'#556',1,[2,3]);
+  seg(O[0],O[1],Pt[0],Pt[1],C.acc,2.5);dot(Pt[0],Pt[1],7,C.acc);
+  txt('turn '+fmt(a/D2R,0)+'°   tilt '+fmt(e/D2R,0)+'°   distance '+fmt(r,1)+' m',24,44,{c:C.acc,b:1});
+  txt('x = '+fmt(x,2)+' m  forward',24,420,{c:C.est,b:1});txt('y = '+fmt(y,2)+' m  sideways',24,444,{c:C.truth,b:1});txt('z = '+fmt(z,2)+' m  up',24,468,{c:C.pt,b:1});
+  // right: road and scan lines
+  panel(480,10,470,480,'Top view: scan lines on the road');const ry0=60,ry1=470,mpp=40/(ry1-ry0); // 40 m of road
+  box(560,ry0,310,ry1-ry0,'#1f2a36');seg(715,ry0,715,ry1,'#6b7b8b',2,[16,14]);
+  const carY=ry1-20-(ry1-ry0-60)*clamp(ph-3,0,1),spacing=P.v/10;
+  for(let s=0;;s++){const yy=ry1-20-s*spacing/mpp;if(yy<carY)break;if(yy<ry0)break;seg(570,yy,860,yy,C.pt,1.5);}
+  car(715,carY,-Math.PI/2,1.3);
+  txt('spacing = speed ÷ 10 turns/s = '+fmt(spacing,2)+' m',494,44,{c:spacing>1.5?C.est:C.acc,b:1});
+  txt('a '+(spacing>1.5?'pothole or curb gap between lines is missed':'small object is still hit'),494,486,{c:C.mut,sz:12});
+  return {link:`x, y, z here are in the <b>scanner's own frame</b>: they move with the car. To put the dot on a map: <b>map point = trajectory position + trajectory rotation × (x, y, z)</b>, using the pose at the exact instant of the shot. At ${P.v} m/s each scan line uses a pose ${fmt(spacing,2)} m further along the trajectory.`};}
+};
+
+// ===================== wiring =====================
+const P={},DEF={};
+SCENE.sliders.forEach(s=>{P[s.key]=s.def;DEF[s.key]=s.def;const d=document.createElement('div');
+ d.innerHTML=`<label>${s.label}<b id="v_${s.key}"></b></label><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}" aria-label="${s.label}">`;
+ $('ctl').appendChild(d);const i=d.querySelector('input');i.addEventListener('input',()=>{P[s.key]=+i.value;show(s);changed();});show(s);});
+function show(s){$('v_'+s.key).textContent=s.fmt?s.fmt(P[s.key]):(P[s.key]+' '+(s.unit||''));}
+function setAll(vals){SCENE.sliders.forEach(s=>{const v=(vals&&s.key in vals)?vals[s.key]:s.def;P[s.key]=v;$('s_'+s.key).value=v;show(s);});changed();}
+let prog=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0;const DUR=SCENE.dur||24;
+function changed(){if(SCENE.setup)SCENE.setup(P);if(!playing)frame();}
+const caps=SCENE.caps;
+caps.forEach((c,i)=>{const s=document.createElement('span');s.textContent=(i+1)+'. '+c[0];s.onclick=()=>{prog=i/caps.length+0.001;frame();};$('steps').appendChild(s);});
+function frame(){g.clearRect(0,0,W,H);const r=SCENE.draw(prog,P)||{};$('link').innerHTML=r.link||'';
+ const k=Math.min(caps.length-1,Math.floor(prog*caps.length));$('cap').innerHTML='<b>'+(k+1)+'/'+caps.length+' '+caps[k][0]+':</b> '+caps[k][1];
+ [...$('steps').children].forEach((s,i)=>s.className=i===k?'on':'');$('scrub').value=Math.round(prog*1000);}
+function setPlay(p){playing=p;$('play').textContent=p?'⏸ Pause':'▶ Play';}
+$('play').onclick=()=>{if(prog>=1)prog=0;setPlay(!playing)};
+$('rst').onclick=()=>{prog=0;setPlay(true)};
+$('scrub').oninput=e=>{prog=e.target.value/1000;setPlay(false);frame()};
+$('reset').onclick=()=>{$('demo').style.display='none';setAll(null)};
+$('show').onclick=()=>{$('demo').style.display='block';$('demo').textContent='★ '+SCENE.demo.msg;setAll(SCENE.demo.set);prog=SCENE.demo.at||0;setPlay(true)};
+function loop(t){const dt=Math.max(0,Math.min(0.1,(t-last)/1000));last=t;if(playing){prog=Math.min(1,prog+dt/DUR);if(prog>=1)setPlay(false);}frame();requestAnimationFrame(loop)}
+if(SCENE.setup)SCENE.setup(P);frame();requestAnimationFrame(loop);setPlay(playing);
+</script></body></html>

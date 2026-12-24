@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video 12: Factor Graphs and LIO-SAM</title>
+<style>
+:root{--bg:#0f1720;--panel:#17222e;--ink:#e8eef4;--mut:#93a4b5;--acc:#ffd166;--ok:#4fd1a5;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:12px 18px 10px;border-bottom:1px solid #263544;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.chip{background:var(--acc);color:#1b1b1b;font-weight:700;border-radius:8px;padding:6px 12px;font-size:18px;white-space:nowrap}
+h1{margin:0;font-size:19px}.big{color:var(--acc);margin-top:3px}
+.wrap{max-width:1100px;margin:0 auto;padding:10px 18px}
+.cap{min-height:3.1em;padding:9px 14px;background:#1d2c3b;border-left:4px solid var(--acc);border-radius:6px;margin-bottom:8px}
+.cap b{color:var(--acc)}
+.demo{padding:8px 14px;border-radius:6px;background:#2b2a17;border-left:4px solid var(--acc);display:none;margin-bottom:8px;font-size:14px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+button{background:#2a4258;color:var(--ink);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{background:#365673}#show{background:#8a6d10}#show:hover{background:#a8840f}
+canvas{width:100%;display:block;background:#0b121a;border-radius:8px}
+.link{margin:8px 0;padding:10px 14px;border-radius:8px;background:#13283a;border:1px solid #2f5878}
+.link .h{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8ecdf7;margin-bottom:2px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 20px;background:var(--panel);border-radius:8px;padding:10px 14px}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.ctl b{color:var(--ink)}
+input[type=range]{width:100%}
+.steps{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.steps span{font-size:12px;padding:3px 9px;border-radius:99px;background:#1d2c3b;color:var(--mut);cursor:pointer}
+.steps span.on{background:var(--acc);color:#1b1b1b}
+footer{color:var(--mut);font-size:12px;padding:6px 18px 18px;max-width:1100px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){#play{display:none}}
+</style></head><body>
+<header><div class="chip">Video 12</div><div><h1>Module 12: Factor Graphs and LIO-SAM</h1><div class="big">Big idea: Every measurement is a rubber band, and the map settles where the pulling is shared fairly.</div></div></header>
+<div class="wrap">
+ <div class="steps" id="steps"></div>
+ <div class="cap" id="cap"></div>
+ <div class="demo" id="demo"></div>
+ <div class="bar"><button id="show">★ Show me</button><button id="play">⏸ Pause</button><button id="rst">⟲ Restart</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" style="flex:1;min-width:140px" aria-label="Timeline"><button id="reset">Reset sliders</button></div>
+ <canvas id="cv" role="img" aria-label="Animated simulation for module 12"></canvas>
+ <div class="link"><div class="h">Trajectory link</div><div id="link"></div></div>
+ <div class="ctl" id="ctl"></div>
+</div>
+<footer>Teaching simulation for <i>LiDAR from the Ground Up</i>. The models are simplified to show the idea; use the module text and current datasheets for real numbers.</footer>
+<script>
+// ===================== shared player =====================
+const W=960,H=500,cv=document.getElementById('cv'),g=cv.getContext('2d');
+(function(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;cv.style.aspectRatio=W+'/'+H;g.scale(d,d);})();
+const $=id=>document.getElementById(id);
+const C={truth:'#4fd1a5',est:'#ff6b6b',pt:'#8ecdf7',acc:'#ffd166',mut:'#93a4b5',ink:'#e8eef4',grid:'#26323f',warn:'#ffb347',pur:'#c39bff',panel:'#121c26',bad:'#ff6b6b',ok:'#4fd1a5'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u<0?0:u>1?1:u*u*(3-2*u);
+const D2R=Math.PI/180;
+function fmt(v,d){return (+v).toFixed(d==null?1:d)}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185307*r())}
+function txt(s,x,y,o){o=o||{};g.fillStyle=o.c||C.ink;g.font=(o.b?'600 ':'')+(o.sz||13)+'px system-ui,sans-serif';g.textAlign=o.al||'left';g.textBaseline=o.bl||'alphabetic';g.fillText(s,x,y);g.textAlign='left';g.textBaseline='alphabetic';}
+function line(pts,c,w,dash){if(pts.length<2)return;g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke();g.setLineDash([]);}
+function seg(x1,y1,x2,y2,c,w,dash){line([[x1,y1],[x2,y2]],c,w,dash)}
+function arrow(x1,y1,x2,y2,c,w){seg(x1,y1,x2,y2,c,w||2);const a=Math.atan2(y2-y1,x2-x1),s=8;g.fillStyle=c;g.beginPath();g.moveTo(x2,y2);g.lineTo(x2-s*Math.cos(a-0.4),y2-s*Math.sin(a-0.4));g.lineTo(x2-s*Math.cos(a+0.4),y2-s*Math.sin(a+0.4));g.fill();}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+function ring(x,y,r,c,w,dash){g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.arc(x,y,Math.max(0.1,r),0,7);g.stroke();g.setLineDash([]);}
+function box(x,y,w,h,c,stroke){if(c){g.fillStyle=c;g.fillRect(x,y,w,h);}if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.strokeRect(x,y,w,h);}}
+function panel(x,y,w,h,title){g.fillStyle=C.panel;g.fillRect(x,y,w,h);g.strokeStyle='#22313f';g.lineWidth=1;g.strokeRect(x+.5,y+.5,w-1,h-1);if(title)txt(title,x+10,y+18,{c:C.acc,sz:13,b:1});}
+// top-down car: x,y centre, a heading (rad, screen coords), s scale
+function car(x,y,a,s,col,ghost){s=s||1;g.save();g.translate(x,y);g.rotate(a);g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(-14*s,-7*s,28*s,14*s);g.fillStyle='#0b121a';g.fillRect(4*s,-5*s,6*s,10*s);g.restore();g.globalAlpha=1;}
+// side-view car on a road line, x = centre, y = road
+function sidecar(x,y,s,col,ghost){s=s||1;g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(x-26*s,y-16*s,52*s,11*s);g.fillRect(x-14*s,y-25*s,30*s,10*s);dot(x-15*s,y-4*s,5*s,'#555');dot(x+15*s,y-4*s,5*s,'#555');g.fillStyle=C.acc;g.fillRect(x-3*s,y-31*s,8*s,6*s);g.globalAlpha=1;}
+// ray vs list of segments [[x1,y1,x2,y2],...]
+function raycast(ox,oy,ang,segs,maxd){const dx=Math.cos(ang),dy=Math.sin(ang);let best=maxd||1e9,hit=null;
+ for(const s of segs){const ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-9)continue;
+  const tt=((s[0]-ox)*ey-(s[1]-oy)*ex)/den,u=((s[0]-ox)*dy-(s[1]-oy)*dx)/den;if(tt>0.01&&u>=0&&u<=1&&tt<best){best=tt;hit=s;}}
+ return hit?{x:ox+dx*best,y:oy+dy*best,d:best,s:hit}:null;}
+function hbar(x,y,w,label,val,max,col,unit,lw){lw=lw||150;txt(label,x,y+13,{c:'#cbd6e0',sz:12});box(x+lw,y,w-lw-70,16,'#223344');box(x+lw,y,(w-lw-70)*clamp(val/max,0,1),16,col);txt(fmt(val,val<10?2:1)+' '+(unit||''),x+w-64,y+13,{sz:12});}
+function axes(x,y,w,h,xl,yl){seg(x,y+h,x+w,y+h,'#445');seg(x,y,x,y+h,'#445');if(xl)txt(xl,x+w,y+h+16,{c:C.mut,sz:11,al:'right'});if(yl)txt(yl,x+4,y+10,{c:C.mut,sz:11});}
+// ===================== scene =====================
+// Video 12 - Factor Graphs and LIO-SAM : rubber bands (measurements) between poses; GPS posts; the solver shares the pull.
+let FG=null;const NN=13;
+const SCENE={dur:26,
+ caps:[["People in a row","Each person is where the car was at one moment (a pose). Start with the IMU/odometry guess: it drifts."],
+  ["Rubber bands","Each band is a measurement: 'you two should be this far apart' (IMU, scan matching)."],
+  ["Posts","GPS is a post: 'you belong here.' In the tunnel there are no posts."],
+  ["Share the pull","The solver lets everyone wiggle until the pulling is shared fairly. The settled row is the trajectory."]],
+ sliders:[{key:"bias",label:"Odometry bias",min:0,max:30,step:1,def:12,unit:"cm/step"},
+  {key:"gn",label:"GPS noise",min:0,max:30,step:1,def:4,unit:"cm"},
+  {key:"out",label:"GPS outage",min:0,max:9,step:1,def:4,unit:"poses"},
+  {key:"w",label:"Trust in GPS",min:0.1,max:5,step:0.1,def:1,unit:"×"}],
+ demo:{set:{bias:20,gn:3,out:7,w:1},msg:"A 7-pose outage: with no posts in the middle, the chain sags. As the bands relax, the GPS posts at both ends pull most of the sag out.",at:0.7},
+ setup(P){const r=rng(21);const gps=[],z=[];const o0=Math.floor((NN-P.out)/2);
+  for(let i=0;i<NN;i++){gps.push(!(i>=o0&&i<o0+P.out));z.push([gauss(r)*P.gn,gauss(r)*P.gn]);}
+  const init=[];for(let i=0;i<NN;i++)init.push([gauss(r)*1,P.bias*i]); // dead-reckoned guess drifts sideways
+  const odo=[];for(let i=0;i<NN-1;i++)odo.push([gauss(r)*1,P.bias]);   // measured step offsets (biased)
+  const its=[init.map(p=>p.slice())];let x=init.map(p=>p.slice());const wo=1,wg=P.w;
+  for(let k=0;k<80;k++){for(let i=0;i<NN;i++){let sx=0,sy=0,sw=0;
+    if(i>0){sx+=wo*(x[i-1][0]+odo[i-1][0]);sy+=wo*(x[i-1][1]+odo[i-1][1]);sw+=wo;}
+    if(i<NN-1){sx+=wo*(x[i+1][0]-odo[i][0]);sy+=wo*(x[i+1][1]-odo[i][1]);sw+=wo;}
+    if(gps[i]){sx+=wg*z[i][0];sy+=wg*z[i][1];sw+=wg;}x[i]=[sx/sw,sy/sw];}its.push(x.map(p=>p.slice()));}
+  FG={gps,z,its,odo};},
+ draw(t,P){
+  const k=Math.floor(clamp((t-0.6)/0.35,0,1)*80),x=FG.its[k],m0=Math.max(1,...FG.its[0].map(p=>Math.abs(p[1]))),K=Math.min(2.2,120/m0); // px per cm
+  panel(10,10,940,330,'');const X=i=>70+i*68,Y0=170,Y=e=>Y0-e*K;
+  txt('Factor graph (sideways errors × '+fmt(K*100/68*10,0)+')',20,28,{c:C.acc,b:1});seg(40,Y0,930,Y0,C.truth,1,[4,4]);txt('true path',930,Y0-6,{c:C.truth,sz:11,al:'right'});
+  if(t>0.25)for(let i=0;i<NN-1;i++){const a=x[i],b=x[i+1];const st=Math.abs((b[1]-a[1])-FG.odo[i][1]);const col=st>8?C.est:st>3?C.warn:C.acc;
+    const x1=X(i)+a[0]*K,y1=Y(a[1]),x2=X(i+1)+b[0]*K,y2=Y(b[1]);g.strokeStyle=col;g.lineWidth=2;g.beginPath();for(let s=0;s<=20;s++){const u=s/20;const px=lerp(x1,x2,u),py=lerp(y1,y2,u)+Math.sin(u*Math.PI*8)*4;s?g.lineTo(px,py):g.moveTo(px,py);}g.stroke();}
+  for(let i=0;i<NN;i++){const px=X(i)+x[i][0]*K,py=Y(x[i][1]);
+   if(t>0.45&&FG.gps[i]){const gx=X(i)+FG.z[i][0]*K,gy=Y(FG.z[i][1]);box(gx-3,gy-4,6,24,'#8a6d3b');seg(gx,gy,px,py,C.ink,1,[2,2]);}
+   dot(px,py,8,C.pt);txt(String(i+1),px,py+4,{c:'#0b121a',sz:10,al:'center',b:1});}
+  const o0=FG.gps.indexOf(false);if(t>0.45&&P.out>0){const a=X(o0)-30,b=X(o0+P.out-1)+30;box(a,40,b-a,24,'#ffd16622');txt('tunnel: no GPS posts',(a+b)/2,57,{c:C.acc,al:'center',sz:12});}
+  const errs=x.map(p=>Math.hypot(p[0],p[1]));const rms=Math.sqrt(errs.reduce((s,e)=>s+e*e,0)/NN),mx=Math.max(...errs);
+  txt(k===0?'starting guess (odometry only)':'solver iteration '+k,24,326,{c:C.acc,b:1});
+  // bottom bars
+  panel(10,350,940,140,'How far each pose is from the truth');for(let i=0;i<NN;i++){const h=Math.min(90,errs[i]*1.2);box(X(i)-14,470-h,28,h,errs[i]>5?C.est:C.truth);txt(fmt(errs[i],0),X(i),466-h,{c:C.ink,sz:10,al:'center'});}
+  txt('RMS '+fmt(rms,1)+' cm   worst '+fmt(mx,1)+' cm',930,378,{c:C.ink,b:1,al:'right'});
+  return {link:`The settled row of poses <b>is the trajectory</b>. Every sensor adds bands: IMU and scan matching between neighbours, GPS as posts. Right now RMS = <b>${fmt(rms,1)} cm</b>, worst = <b>${fmt(mx,1)} cm</b>, worst in the middle of the ${P.out}-pose outage, where only the bands hold the chain. More posts (or a loop closure) means a stiffer, truer trajectory.`};}
+};
+
+// ===================== wiring =====================
+const P={},DEF={};
+SCENE.sliders.forEach(s=>{P[s.key]=s.def;DEF[s.key]=s.def;const d=document.createElement('div');
+ d.innerHTML=`<label>${s.label}<b id="v_${s.key}"></b></label><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}" aria-label="${s.label}">`;
+ $('ctl').appendChild(d);const i=d.querySelector('input');i.addEventListener('input',()=>{P[s.key]=+i.value;show(s);changed();});show(s);});
+function show(s){$('v_'+s.key).textContent=s.fmt?s.fmt(P[s.key]):(P[s.key]+' '+(s.unit||''));}
+function setAll(vals){SCENE.sliders.forEach(s=>{const v=(vals&&s.key in vals)?vals[s.key]:s.def;P[s.key]=v;$('s_'+s.key).value=v;show(s);});changed();}
+let prog=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0;const DUR=SCENE.dur||24;
+function changed(){if(SCENE.setup)SCENE.setup(P);if(!playing)frame();}
+const caps=SCENE.caps;
+caps.forEach((c,i)=>{const s=document.createElement('span');s.textContent=(i+1)+'. '+c[0];s.onclick=()=>{prog=i/caps.length+0.001;frame();};$('steps').appendChild(s);});
+function frame(){g.clearRect(0,0,W,H);const r=SCENE.draw(prog,P)||{};$('link').innerHTML=r.link||'';
+ const k=Math.min(caps.length-1,Math.floor(prog*caps.length));$('cap').innerHTML='<b>'+(k+1)+'/'+caps.length+' '+caps[k][0]+':</b> '+caps[k][1];
+ [...$('steps').children].forEach((s,i)=>s.className=i===k?'on':'');$('scrub').value=Math.round(prog*1000);}
+function setPlay(p){playing=p;$('play').textContent=p?'⏸ Pause':'▶ Play';}
+$('play').onclick=()=>{if(prog>=1)prog=0;setPlay(!playing)};
+$('rst').onclick=()=>{prog=0;setPlay(true)};
+$('scrub').oninput=e=>{prog=e.target.value/1000;setPlay(false);frame()};
+$('reset').onclick=()=>{$('demo').style.display='none';setAll(null)};
+$('show').onclick=()=>{$('demo').style.display='block';$('demo').textContent='★ '+SCENE.demo.msg;setAll(SCENE.demo.set);prog=SCENE.demo.at||0;setPlay(true)};
+function loop(t){const dt=Math.max(0,Math.min(0.1,(t-last)/1000));last=t;if(playing){prog=Math.min(1,prog+dt/DUR);if(prog>=1)setPlay(false);}frame();requestAnimationFrame(loop)}
+if(SCENE.setup)SCENE.setup(P);frame();requestAnimationFrame(loop);setPlay(playing);
+</script></body></html>

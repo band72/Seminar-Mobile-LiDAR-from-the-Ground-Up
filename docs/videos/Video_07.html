@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video 7: The IMU: Feeling Motion</title>
+<style>
+:root{--bg:#0f1720;--panel:#17222e;--ink:#e8eef4;--mut:#93a4b5;--acc:#ffd166;--ok:#4fd1a5;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:12px 18px 10px;border-bottom:1px solid #263544;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.chip{background:var(--acc);color:#1b1b1b;font-weight:700;border-radius:8px;padding:6px 12px;font-size:18px;white-space:nowrap}
+h1{margin:0;font-size:19px}.big{color:var(--acc);margin-top:3px}
+.wrap{max-width:1100px;margin:0 auto;padding:10px 18px}
+.cap{min-height:3.1em;padding:9px 14px;background:#1d2c3b;border-left:4px solid var(--acc);border-radius:6px;margin-bottom:8px}
+.cap b{color:var(--acc)}
+.demo{padding:8px 14px;border-radius:6px;background:#2b2a17;border-left:4px solid var(--acc);display:none;margin-bottom:8px;font-size:14px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+button{background:#2a4258;color:var(--ink);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{background:#365673}#show{background:#8a6d10}#show:hover{background:#a8840f}
+canvas{width:100%;display:block;background:#0b121a;border-radius:8px}
+.link{margin:8px 0;padding:10px 14px;border-radius:8px;background:#13283a;border:1px solid #2f5878}
+.link .h{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8ecdf7;margin-bottom:2px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 20px;background:var(--panel);border-radius:8px;padding:10px 14px}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.ctl b{color:var(--ink)}
+input[type=range]{width:100%}
+.steps{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.steps span{font-size:12px;padding:3px 9px;border-radius:99px;background:#1d2c3b;color:var(--mut);cursor:pointer}
+.steps span.on{background:var(--acc);color:#1b1b1b}
+footer{color:var(--mut);font-size:12px;padding:6px 18px 18px;max-width:1100px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){#play{display:none}}
+</style></head><body>
+<header><div class="chip">Video 7</div><div><h1>Module 7: The IMU: Feeling Motion</h1><div class="big">Big idea: An IMU feels every push and turn, but its guess slowly drifts.</div></div></header>
+<div class="wrap">
+ <div class="steps" id="steps"></div>
+ <div class="cap" id="cap"></div>
+ <div class="demo" id="demo"></div>
+ <div class="bar"><button id="show">★ Show me</button><button id="play">⏸ Pause</button><button id="rst">⟲ Restart</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" style="flex:1;min-width:140px" aria-label="Timeline"><button id="reset">Reset sliders</button></div>
+ <canvas id="cv" role="img" aria-label="Animated simulation for module 7"></canvas>
+ <div class="link"><div class="h">Trajectory link</div><div id="link"></div></div>
+ <div class="ctl" id="ctl"></div>
+</div>
+<footer>Teaching simulation for <i>LiDAR from the Ground Up</i>. The models are simplified to show the idea; use the module text and current datasheets for real numbers.</footer>
+<script>
+// ===================== shared player =====================
+const W=960,H=500,cv=document.getElementById('cv'),g=cv.getContext('2d');
+(function(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;cv.style.aspectRatio=W+'/'+H;g.scale(d,d);})();
+const $=id=>document.getElementById(id);
+const C={truth:'#4fd1a5',est:'#ff6b6b',pt:'#8ecdf7',acc:'#ffd166',mut:'#93a4b5',ink:'#e8eef4',grid:'#26323f',warn:'#ffb347',pur:'#c39bff',panel:'#121c26',bad:'#ff6b6b',ok:'#4fd1a5'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u<0?0:u>1?1:u*u*(3-2*u);
+const D2R=Math.PI/180;
+function fmt(v,d){return (+v).toFixed(d==null?1:d)}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185307*r())}
+function txt(s,x,y,o){o=o||{};g.fillStyle=o.c||C.ink;g.font=(o.b?'600 ':'')+(o.sz||13)+'px system-ui,sans-serif';g.textAlign=o.al||'left';g.textBaseline=o.bl||'alphabetic';g.fillText(s,x,y);g.textAlign='left';g.textBaseline='alphabetic';}
+function line(pts,c,w,dash){if(pts.length<2)return;g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke();g.setLineDash([]);}
+function seg(x1,y1,x2,y2,c,w,dash){line([[x1,y1],[x2,y2]],c,w,dash)}
+function arrow(x1,y1,x2,y2,c,w){seg(x1,y1,x2,y2,c,w||2);const a=Math.atan2(y2-y1,x2-x1),s=8;g.fillStyle=c;g.beginPath();g.moveTo(x2,y2);g.lineTo(x2-s*Math.cos(a-0.4),y2-s*Math.sin(a-0.4));g.lineTo(x2-s*Math.cos(a+0.4),y2-s*Math.sin(a+0.4));g.fill();}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+function ring(x,y,r,c,w,dash){g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.arc(x,y,Math.max(0.1,r),0,7);g.stroke();g.setLineDash([]);}
+function box(x,y,w,h,c,stroke){if(c){g.fillStyle=c;g.fillRect(x,y,w,h);}if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.strokeRect(x,y,w,h);}}
+function panel(x,y,w,h,title){g.fillStyle=C.panel;g.fillRect(x,y,w,h);g.strokeStyle='#22313f';g.lineWidth=1;g.strokeRect(x+.5,y+.5,w-1,h-1);if(title)txt(title,x+10,y+18,{c:C.acc,sz:13,b:1});}
+// top-down car: x,y centre, a heading (rad, screen coords), s scale
+function car(x,y,a,s,col,ghost){s=s||1;g.save();g.translate(x,y);g.rotate(a);g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(-14*s,-7*s,28*s,14*s);g.fillStyle='#0b121a';g.fillRect(4*s,-5*s,6*s,10*s);g.restore();g.globalAlpha=1;}
+// side-view car on a road line, x = centre, y = road
+function sidecar(x,y,s,col,ghost){s=s||1;g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(x-26*s,y-16*s,52*s,11*s);g.fillRect(x-14*s,y-25*s,30*s,10*s);dot(x-15*s,y-4*s,5*s,'#555');dot(x+15*s,y-4*s,5*s,'#555');g.fillStyle=C.acc;g.fillRect(x-3*s,y-31*s,8*s,6*s);g.globalAlpha=1;}
+// ray vs list of segments [[x1,y1,x2,y2],...]
+function raycast(ox,oy,ang,segs,maxd){const dx=Math.cos(ang),dy=Math.sin(ang);let best=maxd||1e9,hit=null;
+ for(const s of segs){const ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-9)continue;
+  const tt=((s[0]-ox)*ey-(s[1]-oy)*ex)/den,u=((s[0]-ox)*dy-(s[1]-oy)*dx)/den;if(tt>0.01&&u>=0&&u<=1&&tt<best){best=tt;hit=s;}}
+ return hit?{x:ox+dx*best,y:oy+dy*best,d:best,s:hit}:null;}
+function hbar(x,y,w,label,val,max,col,unit,lw){lw=lw||150;txt(label,x,y+13,{c:'#cbd6e0',sz:12});box(x+lw,y,w-lw-70,16,'#223344');box(x+lw,y,(w-lw-70)*clamp(val/max,0,1),16,col);txt(fmt(val,val<10?2:1)+' '+(unit||''),x+w-64,y+13,{sz:12});}
+function axes(x,y,w,h,xl,yl){seg(x,y+h,x+w,y+h,'#445');seg(x,y,x,y+h,'#445');if(xl)txt(xl,x+w,y+h+16,{c:C.mut,sz:11,al:'right'});if(yl)txt(yl,x+4,y+10,{c:C.mut,sz:11});}
+// ===================== scene =====================
+// Video 7 - The IMU : feels every push and turn; integrating bias makes the trajectory drift with time squared.
+let SIM=null;
+function lapPos(s){ // 700 m rounded-rectangle lap, s in metres
+ const L=[200,150,200,150];let x=0,y=0,h=0,d=s%700;const segs=[[200,0],[150,90],[200,180],[150,270]];
+ for(const [len,hd] of segs){if(d<=len){const a=hd*D2R;return [x+d*Math.cos(a),y+d*Math.sin(a),a];}const a=hd*D2R;x+=len*Math.cos(a);y+=len*Math.sin(a);d-=len;}return [0,0,0];}
+const SCENE={dur:26,
+ caps:[["Six feelers","An IMU has three push-feelers (accelerometers) and three spin-feelers (gyroscopes). Watch them react as the car speeds up and turns."],
+  ["Adding it all up","Add up pushes to get speed, add up speed to get position, add up spins to get heading. Many times a second."],
+  ["Tiny mistakes add up","A tiny bias is added up too. Heading error grows with time; position error grows with time SQUARED."],
+  ["It needs help","Like walking with your eyes closed: the guess gets worse. GPS or the laser must keep it on track (Modules 8, 10, 16)."]],
+ sliders:[{key:"gb",label:"Gyro bias",min:0,max:50,step:0.5,def:8,unit:"°/h"},
+  {key:"ab",label:"Accelerometer bias",min:0,max:1,step:0.01,def:0.04,unit:"mg"},
+  {key:"T",label:"Time without help",min:10,max:70,step:1,def:70,unit:"s"}],
+ demo:{set:{gb:30,ab:0.3,T:70},msg:"A cheaper IMU (30°/h, 0.3 mg) with no help for one 70 s lap: the trajectory ends many metres off.",at:0.95},
+ setup(P){const dt=0.1,v=10,n=Math.round(P.T/dt);const gb=P.gb*D2R/3600,ab=P.ab*9.80665e-3;SIM=[];
+  let ex=0,ey=0,vx=0;for(let i=0;i<=n;i++){const tt=i*dt,[x,y,h]=lapPos(v*tt);const dh=gb*tt;
+   // along-track error from accel bias, cross-track from heading error
+   const along=0.5*ab*tt*tt;ex+=v*(Math.cos(h+dh)-Math.cos(h))*dt;ey+=v*(Math.sin(h+dh)-Math.sin(h))*dt;
+   SIM.push({t:tt,x,y,h,ex:ex+along*Math.cos(h),ey:ey+along*Math.sin(h),eg:v*gb*tt*tt/2,ea:along});}},
+ draw(t,P){
+  const n=SIM.length-1,i=Math.floor(clamp(t,0,1)*n),s=SIM[i];
+  // map
+  panel(330,10,620,330,'');const X=x=>420+x*2.1,Y=y=>300-y*1.45,mE=Math.max(...SIM.map(q=>Math.hypot(q.ex,q.ey)),0.01);let K=1;for(const k of [1,2,5,10,20,50])if(k*mE<=22)K=k;
+  const tr=[],es=[];for(let k=0;k<=i;k++){tr.push([X(SIM[k].x),Y(SIM[k].y)]);es.push([X(SIM[k].x+SIM[k].ex*K),Y(SIM[k].y+SIM[k].ey*K)]);}
+  const full=[];for(let k=0;k<=700;k+=10){const q=lapPos(k);full.push([X(q[0]),Y(q[1])]);}line(full,'#2a3a48',8);
+  txt('One lap at 10 m/s (errors drawn ×'+K+')',340,28,{c:C.acc,b:1});line(tr,C.truth,2.5);line(es,C.est,2,[5,4]);car(X(s.x),Y(s.y),-s.h,1);
+  const err=Math.hypot(s.ex,s.ey);txt('━ real path   ┅ IMU’s guess',344,322,{c:C.mut,sz:12});txt('t = '+fmt(s.t,0)+' s   off by '+fmt(err,2)+' m',940,322,{c:err>0.05?C.est:C.truth,al:'right',b:1});
+  // feelers
+  panel(10,10,310,330,'Six feelers (live)');const nxt=SIM[Math.min(n,i+1)],turn=((nxt.h-s.h+Math.PI*3)%(Math.PI*2)-Math.PI)/0.1;
+  const accl=10*turn,spin=turn/D2R;const items=[['push forward',0.1*Math.sin(s.t*0.7),1,'g'],['push sideways',accl/9.81,1,'g'],['push up',1,1.2,'g'],['spin roll',0.5*Math.sin(s.t*2),5,'°/s'],['spin pitch',0.4*Math.sin(s.t*1.3),5,'°/s'],['spin yaw',spin,30,'°/s']];
+  items.forEach((it,k)=>{const y=50+k*44;txt(it[0],22,y,{c:k<3?C.est:C.truth,sz:12});box(22,y+6,280,14,'#223344');const w=clamp(it[1]/it[2],-1,1)*140;box(162+Math.min(0,w),y+6,Math.abs(w),14,k<3?C.est:C.truth);seg(162,y+4,162,y+22,'#667',1);txt(fmt(it[1],2)+' '+it[3],300,y,{c:C.ink,sz:11,al:'right'});});
+  // error growth
+  panel(10,350,940,140,'Error grows with time²');const ax=40,ay=470,aw=560,ah=95,mx=Math.max(0.1,SIM[n].eg+SIM[n].ea);
+  axes(ax,ay-ah,aw,ah,'time (s)','error (m)');const pg=[],pa=[];for(let k=0;k<=n;k+=3){pg.push([ax+SIM[k].t/P.T*aw,ay-SIM[k].eg/mx*ah]);pa.push([ax+SIM[k].t/P.T*aw,ay-SIM[k].ea/mx*ah]);}
+  line(pg,C.truth,2);line(pa,C.est,2);seg(ax+s.t/P.T*aw,ay-ah,ax+s.t/P.T*aw,ay,'#fff',1);
+  txt('gyro bias part: '+fmt(s.eg,2)+' m',630,400,{c:C.truth,b:1});txt('accel bias part: '+fmt(s.ea,2)+' m',630,424,{c:C.est,b:1});
+  txt('Course check (GX5, 70 s lap): ≈0.96 m + 0.95 m',630,456,{c:C.mut,sz:12});
+  return {link:`Between GPS fixes, and in tunnels, <b>the IMU IS the trajectory</b>. It adds up thousands of readings, so its bias is added up too: after ${fmt(s.t,0)} s with no help the trajectory is off by <b>${fmt(err,2)} m</b>, and doubling the time quadruples the error. That's why the IMU needs GPS or the laser to stay on track.`};}
+};
+
+// ===================== wiring =====================
+const P={},DEF={};
+SCENE.sliders.forEach(s=>{P[s.key]=s.def;DEF[s.key]=s.def;const d=document.createElement('div');
+ d.innerHTML=`<label>${s.label}<b id="v_${s.key}"></b></label><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}" aria-label="${s.label}">`;
+ $('ctl').appendChild(d);const i=d.querySelector('input');i.addEventListener('input',()=>{P[s.key]=+i.value;show(s);changed();});show(s);});
+function show(s){$('v_'+s.key).textContent=s.fmt?s.fmt(P[s.key]):(P[s.key]+' '+(s.unit||''));}
+function setAll(vals){SCENE.sliders.forEach(s=>{const v=(vals&&s.key in vals)?vals[s.key]:s.def;P[s.key]=v;$('s_'+s.key).value=v;show(s);});changed();}
+let prog=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0;const DUR=SCENE.dur||24;
+function changed(){if(SCENE.setup)SCENE.setup(P);if(!playing)frame();}
+const caps=SCENE.caps;
+caps.forEach((c,i)=>{const s=document.createElement('span');s.textContent=(i+1)+'. '+c[0];s.onclick=()=>{prog=i/caps.length+0.001;frame();};$('steps').appendChild(s);});
+function frame(){g.clearRect(0,0,W,H);const r=SCENE.draw(prog,P)||{};$('link').innerHTML=r.link||'';
+ const k=Math.min(caps.length-1,Math.floor(prog*caps.length));$('cap').innerHTML='<b>'+(k+1)+'/'+caps.length+' '+caps[k][0]+':</b> '+caps[k][1];
+ [...$('steps').children].forEach((s,i)=>s.className=i===k?'on':'');$('scrub').value=Math.round(prog*1000);}
+function setPlay(p){playing=p;$('play').textContent=p?'⏸ Pause':'▶ Play';}
+$('play').onclick=()=>{if(prog>=1)prog=0;setPlay(!playing)};
+$('rst').onclick=()=>{prog=0;setPlay(true)};
+$('scrub').oninput=e=>{prog=e.target.value/1000;setPlay(false);frame()};
+$('reset').onclick=()=>{$('demo').style.display='none';setAll(null)};
+$('show').onclick=()=>{$('demo').style.display='block';$('demo').textContent='★ '+SCENE.demo.msg;setAll(SCENE.demo.set);prog=SCENE.demo.at||0;setPlay(true)};
+function loop(t){const dt=Math.max(0,Math.min(0.1,(t-last)/1000));last=t;if(playing){prog=Math.min(1,prog+dt/DUR);if(prog>=1)setPlay(false);}frame();requestAnimationFrame(loop)}
+if(SCENE.setup)SCENE.setup(P);frame();requestAnimationFrame(loop);setPlay(playing);
+</script></body></html>

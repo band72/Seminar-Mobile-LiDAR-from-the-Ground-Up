@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video 3: Measuring Distance with Light</title>
+<style>
+:root{--bg:#0f1720;--panel:#17222e;--ink:#e8eef4;--mut:#93a4b5;--acc:#ffd166;--ok:#4fd1a5;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:12px 18px 10px;border-bottom:1px solid #263544;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.chip{background:var(--acc);color:#1b1b1b;font-weight:700;border-radius:8px;padding:6px 12px;font-size:18px;white-space:nowrap}
+h1{margin:0;font-size:19px}.big{color:var(--acc);margin-top:3px}
+.wrap{max-width:1100px;margin:0 auto;padding:10px 18px}
+.cap{min-height:3.1em;padding:9px 14px;background:#1d2c3b;border-left:4px solid var(--acc);border-radius:6px;margin-bottom:8px}
+.cap b{color:var(--acc)}
+.demo{padding:8px 14px;border-radius:6px;background:#2b2a17;border-left:4px solid var(--acc);display:none;margin-bottom:8px;font-size:14px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+button{background:#2a4258;color:var(--ink);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{background:#365673}#show{background:#8a6d10}#show:hover{background:#a8840f}
+canvas{width:100%;display:block;background:#0b121a;border-radius:8px}
+.link{margin:8px 0;padding:10px 14px;border-radius:8px;background:#13283a;border:1px solid #2f5878}
+.link .h{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8ecdf7;margin-bottom:2px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 20px;background:var(--panel);border-radius:8px;padding:10px 14px}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.ctl b{color:var(--ink)}
+input[type=range]{width:100%}
+.steps{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.steps span{font-size:12px;padding:3px 9px;border-radius:99px;background:#1d2c3b;color:var(--mut);cursor:pointer}
+.steps span.on{background:var(--acc);color:#1b1b1b}
+footer{color:var(--mut);font-size:12px;padding:6px 18px 18px;max-width:1100px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){#play{display:none}}
+</style></head><body>
+<header><div class="chip">Video 3</div><div><h1>Module 3: Measuring Distance with Light</h1><div class="big">Big idea: Time the light there and back, then cut the trip in half.</div></div></header>
+<div class="wrap">
+ <div class="steps" id="steps"></div>
+ <div class="cap" id="cap"></div>
+ <div class="demo" id="demo"></div>
+ <div class="bar"><button id="show">★ Show me</button><button id="play">⏸ Pause</button><button id="rst">⟲ Restart</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" style="flex:1;min-width:140px" aria-label="Timeline"><button id="reset">Reset sliders</button></div>
+ <canvas id="cv" role="img" aria-label="Animated simulation for module 3"></canvas>
+ <div class="link"><div class="h">Trajectory link</div><div id="link"></div></div>
+ <div class="ctl" id="ctl"></div>
+</div>
+<footer>Teaching simulation for <i>LiDAR from the Ground Up</i>. The models are simplified to show the idea; use the module text and current datasheets for real numbers.</footer>
+<script>
+// ===================== shared player =====================
+const W=960,H=500,cv=document.getElementById('cv'),g=cv.getContext('2d');
+(function(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=W*d;cv.height=H*d;cv.style.aspectRatio=W+'/'+H;g.scale(d,d);})();
+const $=id=>document.getElementById(id);
+const C={truth:'#4fd1a5',est:'#ff6b6b',pt:'#8ecdf7',acc:'#ffd166',mut:'#93a4b5',ink:'#e8eef4',grid:'#26323f',warn:'#ffb347',pur:'#c39bff',panel:'#121c26',bad:'#ff6b6b',ok:'#4fd1a5'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u<0?0:u>1?1:u*u*(3-2*u);
+const D2R=Math.PI/180;
+function fmt(v,d){return (+v).toFixed(d==null?1:d)}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(6.283185307*r())}
+function txt(s,x,y,o){o=o||{};g.fillStyle=o.c||C.ink;g.font=(o.b?'600 ':'')+(o.sz||13)+'px system-ui,sans-serif';g.textAlign=o.al||'left';g.textBaseline=o.bl||'alphabetic';g.fillText(s,x,y);g.textAlign='left';g.textBaseline='alphabetic';}
+function line(pts,c,w,dash){if(pts.length<2)return;g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke();g.setLineDash([]);}
+function seg(x1,y1,x2,y2,c,w,dash){line([[x1,y1],[x2,y2]],c,w,dash)}
+function arrow(x1,y1,x2,y2,c,w){seg(x1,y1,x2,y2,c,w||2);const a=Math.atan2(y2-y1,x2-x1),s=8;g.fillStyle=c;g.beginPath();g.moveTo(x2,y2);g.lineTo(x2-s*Math.cos(a-0.4),y2-s*Math.sin(a-0.4));g.lineTo(x2-s*Math.cos(a+0.4),y2-s*Math.sin(a+0.4));g.fill();}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+function ring(x,y,r,c,w,dash){g.strokeStyle=c;g.lineWidth=w||1.5;g.setLineDash(dash||[]);g.beginPath();g.arc(x,y,Math.max(0.1,r),0,7);g.stroke();g.setLineDash([]);}
+function box(x,y,w,h,c,stroke){if(c){g.fillStyle=c;g.fillRect(x,y,w,h);}if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.strokeRect(x,y,w,h);}}
+function panel(x,y,w,h,title){g.fillStyle=C.panel;g.fillRect(x,y,w,h);g.strokeStyle='#22313f';g.lineWidth=1;g.strokeRect(x+.5,y+.5,w-1,h-1);if(title)txt(title,x+10,y+18,{c:C.acc,sz:13,b:1});}
+// top-down car: x,y centre, a heading (rad, screen coords), s scale
+function car(x,y,a,s,col,ghost){s=s||1;g.save();g.translate(x,y);g.rotate(a);g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(-14*s,-7*s,28*s,14*s);g.fillStyle='#0b121a';g.fillRect(4*s,-5*s,6*s,10*s);g.restore();g.globalAlpha=1;}
+// side-view car on a road line, x = centre, y = road
+function sidecar(x,y,s,col,ghost){s=s||1;g.globalAlpha=ghost?0.45:1;g.fillStyle=col||'#dfe7ee';g.fillRect(x-26*s,y-16*s,52*s,11*s);g.fillRect(x-14*s,y-25*s,30*s,10*s);dot(x-15*s,y-4*s,5*s,'#555');dot(x+15*s,y-4*s,5*s,'#555');g.fillStyle=C.acc;g.fillRect(x-3*s,y-31*s,8*s,6*s);g.globalAlpha=1;}
+// ray vs list of segments [[x1,y1,x2,y2],...]
+function raycast(ox,oy,ang,segs,maxd){const dx=Math.cos(ang),dy=Math.sin(ang);let best=maxd||1e9,hit=null;
+ for(const s of segs){const ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-9)continue;
+  const tt=((s[0]-ox)*ey-(s[1]-oy)*ex)/den,u=((s[0]-ox)*dy-(s[1]-oy)*dx)/den;if(tt>0.01&&u>=0&&u<=1&&tt<best){best=tt;hit=s;}}
+ return hit?{x:ox+dx*best,y:oy+dy*best,d:best,s:hit}:null;}
+function hbar(x,y,w,label,val,max,col,unit,lw){lw=lw||150;txt(label,x,y+13,{c:'#cbd6e0',sz:12});box(x+lw,y,w-lw-70,16,'#223344');box(x+lw,y,(w-lw-70)*clamp(val/max,0,1),16,col);txt(fmt(val,val<10?2:1)+' '+(unit||''),x+w-64,y+13,{sz:12});}
+function axes(x,y,w,h,xl,yl){seg(x,y+h,x+w,y+h,'#445');seg(x,y,x,y+h,'#445');if(xl)txt(xl,x+w,y+h+16,{c:C.mut,sz:11,al:'right'});if(yl)txt(yl,x+4,y+10,{c:C.mut,sz:11});}
+// ===================== scene =====================
+// Video 3 - Measuring Distance with Light : time there and back, cut in half; timestamps tie each range to the trajectory.
+const SCENE={dur:24,
+ caps:[["Flash and stopwatch","The scanner starts a stopwatch when it fires and stops it when the echo returns."],
+  ["Cut it in half","The light went to the wall AND back, so distance = speed of light × time ÷ 2. About 30 cm per nanosecond of travel, 15 cm of range."],
+  ["Which echo is which?","If the next flash leaves before the last echo is home, the scanner can't tell which flash came back. Raise the pulse rate or the distance."],
+  ["The timestamp","Every flash also gets a time tag. That time picks WHERE the car was on the trajectory. A wrong clock puts a perfect range in the wrong place."]],
+ sliders:[{key:"d",label:"Distance to wall",min:2,max:400,step:1,def:60,unit:"m"},
+  {key:"prr",label:"Pulse rate",min:100,max:2000,step:50,def:500,unit:"kHz"},
+  {key:"tn",label:"Stopwatch error",min:0,max:2,step:0.05,def:0,unit:"ns"},
+  {key:"clk",label:"Time-tag (clock) error",min:0,max:10,step:0.5,def:0,unit:"ms"}],
+ demo:{set:{d:250,prr:1000,tn:0.5,clk:5},msg:"At 1 MHz the scanner can only tell echoes apart out to 150 m, so the 250 m wall shows up in the wrong place. A 5 ms clock error at 20 m/s also slides every dot 10 cm along the road.",at:0.55},
+ draw(t,P){
+  const c=0.29979;const rt=2*P.d/c,amb=c/(2*P.prr*1e-6)/1e3*1e3; // ambiguity range m = c/(2 PRR)
+  const ambR=299792458/(2*P.prr*1e3);const apparent=P.d>ambR?(P.d%ambR):P.d;
+  // top: flash animation
+  panel(10,10,940,170,'Time of flight');const x0=60,y0=110,wx=x0+P.d/400*840;
+  box(wx,40,10,130,'#5b6b7b');txt(P.d+' m',wx+5,34,{c:C.mut,al:'center'});box(x0-30,y0-15,30,30,C.acc);
+  const ph=(t*30)%1,out=ph<0.5,f=out?ph*2:2-ph*2;const px=x0+(wx-x0)*f;seg(x0,y0,wx,y0,'#ff6b6b22',2);
+  dot(px,out?y0-6:y0+6,6,out?C.est:C.truth);
+  txt('round trip: '+fmt(rt,1)+' ns  →  distance = 0.2998 m/ns × '+fmt(rt,1)+' ns ÷ 2 = '+fmt(P.d,2)+' m',40,160,{c:C.acc,sz:14});
+  // middle: pulse train
+  panel(10,190,940,150,'Pulse train: flashes (orange) and echoes (teal)');const T=1e6/P.prr; // ns between pulses
+  const span=Math.max(5*T,rt+1.5*T),X=v=>40+v/span*880,yb=290;seg(40,yb,920,yb,'#445');
+  for(let k=0;k*T<span;k++){seg(X(k*T),yb,X(k*T),yb-40,C.warn,3);const e=k*T+rt;if(e<span){seg(X(e),yb,X(e),yb-25,C.truth,3);}}
+  txt('0',40,yb+16,{c:C.mut,sz:11});txt(fmt(span,0)+' ns',920,yb+16,{c:C.mut,sz:11,al:'right'});
+  const ambig=P.d>ambR;txt('max range before echoes mix up = c ÷ (2 × pulse rate) = '+fmt(ambR,0)+' m',40,322,{c:ambig?C.est:C.mut,sz:13});
+  if(ambig)txt('⚠ echo comes home after the NEXT flash: reported as '+fmt(apparent,1)+' m, not '+P.d+' m',935,208,{c:C.est,sz:13,b:1,al:'right'});
+  // bottom: errors
+  panel(10,350,460,140,'Range error from the stopwatch');const rErr=c*P.tn/2*100;
+  hbar(24,384,430,'stopwatch error',P.tn,2,C.warn,'ns',130);hbar(24,412,430,'range error',rErr,30,rErr>5?C.est:C.truth,'cm',130);
+  txt('1 ns of timing = 15 cm of range',24,464,{c:C.mut});
+  panel(480,350,470,140,'The time tag picks the pose on the trajectory');const v=20,pErr=v*P.clk/1000*100;
+  const tx0=500,tx1=930,ty=420;seg(tx0,ty,tx1,ty,C.truth,3);for(let i=0;i<=10;i++)seg(tx0+i*43,ty-5,tx0+i*43,ty+5,C.truth,1);
+  const tp=tx0+215+((t*8)%1)*0,sh=Math.min(200,pErr*2.5);dot(tp,ty,6,C.truth);dot(tp-sh,ty,6,C.est);
+  if(sh>2)arrow(tp,ty-16,tp-sh,ty-16,C.est,2);txt('trajectory (car at 20 m/s)',tx0,ty-22,{c:C.truth,sz:11});
+  txt('clock error '+P.clk+' ms × 20 m/s = '+fmt(pErr,1)+' cm',500,462,{c:pErr>5?C.est:C.ink,sz:13,b:1});
+  return {link:`The range itself is precise: ${P.tn} ns of stopwatch error is only <b>${fmt(rErr,1)} cm</b>. But every range also carries a <b>time tag</b> that looks up where the scanner was on the trajectory. A <b>${P.clk} ms</b> clock error at 20 m/s puts the whole shot <b>${fmt(pErr,1)} cm</b> along the road. Time is part of the trajectory.`};}
+};
+
+// ===================== wiring =====================
+const P={},DEF={};
+SCENE.sliders.forEach(s=>{P[s.key]=s.def;DEF[s.key]=s.def;const d=document.createElement('div');
+ d.innerHTML=`<label>${s.label}<b id="v_${s.key}"></b></label><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}" aria-label="${s.label}">`;
+ $('ctl').appendChild(d);const i=d.querySelector('input');i.addEventListener('input',()=>{P[s.key]=+i.value;show(s);changed();});show(s);});
+function show(s){$('v_'+s.key).textContent=s.fmt?s.fmt(P[s.key]):(P[s.key]+' '+(s.unit||''));}
+function setAll(vals){SCENE.sliders.forEach(s=>{const v=(vals&&s.key in vals)?vals[s.key]:s.def;P[s.key]=v;$('s_'+s.key).value=v;show(s);});changed();}
+let prog=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0;const DUR=SCENE.dur||24;
+function changed(){if(SCENE.setup)SCENE.setup(P);if(!playing)frame();}
+const caps=SCENE.caps;
+caps.forEach((c,i)=>{const s=document.createElement('span');s.textContent=(i+1)+'. '+c[0];s.onclick=()=>{prog=i/caps.length+0.001;frame();};$('steps').appendChild(s);});
+function frame(){g.clearRect(0,0,W,H);const r=SCENE.draw(prog,P)||{};$('link').innerHTML=r.link||'';
+ const k=Math.min(caps.length-1,Math.floor(prog*caps.length));$('cap').innerHTML='<b>'+(k+1)+'/'+caps.length+' '+caps[k][0]+':</b> '+caps[k][1];
+ [...$('steps').children].forEach((s,i)=>s.className=i===k?'on':'');$('scrub').value=Math.round(prog*1000);}
+function setPlay(p){playing=p;$('play').textContent=p?'⏸ Pause':'▶ Play';}
+$('play').onclick=()=>{if(prog>=1)prog=0;setPlay(!playing)};
+$('rst').onclick=()=>{prog=0;setPlay(true)};
+$('scrub').oninput=e=>{prog=e.target.value/1000;setPlay(false);frame()};
+$('reset').onclick=()=>{$('demo').style.display='none';setAll(null)};
+$('show').onclick=()=>{$('demo').style.display='block';$('demo').textContent='★ '+SCENE.demo.msg;setAll(SCENE.demo.set);prog=SCENE.demo.at||0;setPlay(true)};
+function loop(t){const dt=Math.max(0,Math.min(0.1,(t-last)/1000));last=t;if(playing){prog=Math.min(1,prog+dt/DUR);if(prog>=1)setPlay(false);}frame();requestAnimationFrame(loop)}
+if(SCENE.setup)SCENE.setup(P);frame();requestAnimationFrame(loop);setPlay(playing);
+</script></body></html>
