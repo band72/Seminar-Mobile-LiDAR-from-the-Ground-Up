@@ -65,7 +65,7 @@ All PDFs are compressed for download. The Reference Book, module PDFs and Projec
 
 | # | Module | Source | PDF | Notes | Video |
 |---|--------|--------|-----|-------|-------|
-| 0 | [Background-Traverse, Trajectory](docs/supplementary/Why_Understanding_Your_Trajectory_Matters_in_3D_Modeling.pdf) |-|-|[▶ Video 00](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/videos/lio_sam_2d_physics_simulation.html) | [▶ Video 0](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/supplementary/lidar_error_visualizer/index.html) |
+| 0 | [Background-Traverse, Trajectory](docs/supplementary/Why_Understanding_Your_Trajectory_Matters_in_3D_Modeling.pdf) |-|-|[▶ Physics simulation](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/videos/lio_sam_2d_physics_simulation.html) | [▶ Error visualizer](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/supplementary/lidar_error_visualizer/index.html) |
 | 1 | [What Is LiDAR?](tex/ch01_intro.tex) | [`ch01_intro.tex`](tex/ch01_intro.tex) | [📄 PDF](docs/modules/Module_01_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_01.pdf) | [▶ Video 1](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/videos/Video_01.html) |
 | 2 | [The Math Toolkit](tex/ch02_math.tex) | [`ch02_math.tex`](tex/ch02_math.tex) | [📄 PDF](docs/modules/Module_02_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_02.pdf) | [▶ Video 2](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/videos/Video_02.html) |
 | 3 | [Measuring Distance with Light](tex/ch03_tof.tex) | [`ch03_tof.tex`](tex/ch03_tof.tex) | [📄 PDF](docs/modules/Module_03_R0.pdf) | [🧩 Simple Concept](docs/notes/Simple_Concept_03.pdf) | [▶ Video 3](https://band72.github.io/Seminar-Mobile-LiDAR-from-the-Ground-Up/videos/Video_03.html) |
@@ -243,7 +243,7 @@ Documents 01–08 are published by FDOT, Florida's Turnpike Enterprise and Monro
 ## Tools
 
 ### LiDAR Contour Studio — open-source contour generator for LAS/LAZ
-**Repository:** [github.com/band72/Lidar_Prj_2026](https://github.com/band72/Lidar_Prj_2026)
+**Repository:** [github.com/band72/Lidar_Contour_Project](https://github.com/band72/Lidar_Contour_Project)
 
 An open-source companion tool, released under the MIT License, for turning LAS/LAZ point clouds into contours and surfaces:
 
