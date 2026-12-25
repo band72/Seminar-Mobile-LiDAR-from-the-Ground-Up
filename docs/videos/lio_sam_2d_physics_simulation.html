@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LIO-SAM 2D Sensor Fusion &amp; Traverse Simulation (Grade 12 Physics)</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-border: #253256;
+    --text: #e6ecff;
+    --muted: #93a3c7;
+    --accent: #38bdf8;
+    --purple: #a855f7;
+    --purple-glow: rgba(168, 85, 247, 0.35);
+    --green: #22c55e;
+    --yellow: #facc15;
+    --ghost: #f43f5e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  header {
+    padding: 14px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--panel-border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    letter-spacing: 0.3px;
+  }
+  header span.sub {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .stat-box {
+    background: rgba(11, 16, 32, 0.7);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-width: 105px;
+  }
+  .stat-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+  .stat-val {
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .main {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  .canvas-wrap {
+    flex: 1 1 680px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    background: #080c18;
+  }
+  canvas {
+    width: 100%;
+    max-width: 920px;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--panel-border);
+    background: #090e1c;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  }
+  .sidebar {
+    flex: 0 0 310px;
+    background: var(--panel);
+    border-left: 1px solid var(--panel-border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  @media (max-width: 980px) {
+    .sidebar { flex: 1 1 100%; border-left: none; border-top: 1px solid var(--panel-border); }
+  }
+  .group {
+    background: rgba(11, 16, 32, 0.55);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .group h2 {
+    margin: 0 0 10px 0;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--accent);
+  }
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+  button {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--panel-border);
+    background: #1d294a;
+    color: var(--text);
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  button:hover { background: #283863; }
+  button.primary { background: #0284c7; border-color: #38bdf8; }
+  button.primary:hover { background: #0369a1; }
+  .control {
+    margin-bottom: 10px;
+  }
+  .control:last-child { margin-bottom: 0; }
+  .control label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.82rem;
+    margin-bottom: 4px;
+    color: var(--text);
+  }
+  .control label span {
+    color: var(--accent);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    margin-bottom: 7px;
+    cursor: pointer;
+  }
+  .check:last-child { margin-bottom: 0; }
+  .legend {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .leg-item { display: flex; align-items: center; gap: 8px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>2D LiDAR-Inertial Odometry &amp; Traverse Survey Simulator</h1>
+    <span class="sub">Grade 12 Physics &amp; Robotics: Dead Reckoning, Raycast Occlusion &amp; B1–B4 Loop Corrections</span>
+  </div>
+  <div class="stats">
+    <div class="stat-box">
+      <div class="stat-label">Drift Error</div>
+      <div class="stat-val" id="statDrift" style="color:#f43f5e;">0.00 m</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Corrections</div>
+      <div class="stat-val" id="statCorr" style="color:#facc15;">0</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Active Beacon</div>
+      <div class="stat-val" id="statBeacon" style="color:#a855f7;">None</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">LiDAR Hits</div>
+      <div class="stat-val" id="statRays" style="color:#22c55e;">0</div>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="canvas-wrap">
+    <canvas id="simCanvas" width="900" height="600"></canvas>
+  </div>
+
+  <aside class="sidebar">
+    <div class="group">
+      <h2>Simulation Controls</h2>
+      <div class="btn-row">
+        <button id="btnPause" class="primary">Pause</button>
+        <button id="btnReset">Reset Run</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Sensor &amp; Physics Parameters</h2>
+      <div class="control">
+        <label>Odometry Drift Noise <span id="valNoise">1.2x</span></label>
+        <input type="range" id="sliderNoise" min="0" max="3" step="0.1" value="1.2" />
+      </div>
+      <div class="control">
+        <label>Robot Speed <span id="valSpeed">1.0x</span></label>
+        <input type="range" id="sliderSpeed" min="0.4" max="2.2" step="0.1" value="1.0" />
+      </div>
+      <div class="control">
+        <label>LiDAR Ray Count <span id="valRays">36</span></label>
+        <input type="range" id="sliderRays" min="12" max="72" step="4" value="36" />
+      </div>
+      <div class="control">
+        <label>B1–B4 Capture Radius <span id="valRad">48 px</span></label>
+        <input type="range" id="sliderRad" min="25" max="80" step="1" value="48" />
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Visualization Layers</h2>
+      <label class="check"><input type="checkbox" id="chkTraverse" checked /> Purple Traverse &amp; B1–B4 Network</label>
+      <label class="check"><input type="checkbox" id="chkGhost" checked /> Drifting Odometry Ghost</label>
+      <label class="check"><input type="checkbox" id="chkLidar" checked /> Occluded Green LiDAR Rays</label>
+      <label class="check"><input type="checkbox" id="chkAvoid" checked /> Active Collision Avoidance</label>
+    </div>
+
+    <div class="group">
+      <h2>Map Legend</h2>
+      <div class="legend">
+        <div class="leg-item"><span class="swatch" style="background:#38bdf8;"></span> True Physical Robot</div>
+        <div class="leg-item"><span class="swatch" style="background:rgba(244,63,94,0.45); border:1px dashed #f43f5e;"></span> Noisy Dead-Reckoning Ghost</div>
+        <div class="leg-item"><span class="swatch" style="background:#a855f7;"></span> B1–B4 Survey Traverse &amp; Keyframes</div>
+        <div class="leg-item"><span class="swatch" style="background:#facc15;"></span> Beacon Correction Tether &amp; Pulse</div>
+        <div class="leg-item"><span class="swatch" style="background:#22c55e;"></span> Occluded LiDAR Scan Beams</div>
+        <div class="leg-item"><span class="swatch" style="background:#334155; border:1px solid #64748b;"></span> Solid Occluding Buildings</div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width;
+const H = canvas.height;
+const PIXELS_PER_METER = 20;
+
+// Solid buildings (axes-aligned rectangles)
+const buildings = [
+  { x: 245, y: 155, w: 135, h: 110, label: 'Building A' },
+  { x: 515, y: 145, w: 145, h: 120, label: 'Building B' },
+  { x: 375, y: 345, w: 155, h: 115, label: 'Building C' },
+  { x: 155, y: 365, w: 110, h: 95,  label: 'Building D' },
+  { x: 645, y: 350, w: 115, h: 105, label: 'Building E' }
+];
+
+// Survey Traverse Beacons B1-B4 forming closed purple loop
+const beacons = [
+  { id: 'B1', x: 130, y: 110 },
+  { id: 'B2', x: 775, y: 110 },
+  { id: 'B3', x: 775, y: 505 },
+  { id: 'B4', x: 130, y: 505 }
+];
+
+// Route waypoints guiding robot near B1-B4 and around obstacles
+const waypoints = [
+  { x: 130, y: 110 },
+  { x: 445, y: 100 },
+  { x: 775, y: 110 },
+  { x: 790, y: 305 },
+  { x: 775, y: 505 },
+  { x: 455, y: 515 },
+  { x: 130, y: 505 },
+  { x: 115, y: 300 }
+];
+
+let paused = false;
+let robot, ghost, wpIndex, correctionsCount, lastBeaconId, pulses, tethers, keyframes, lastKeyframePos;
+
+function resetSim() {
+  robot = { x: 130, y: 110, theta: 0, radius: 11 };
+  ghost = { x: 130, y: 110, theta: 0 };
+  wpIndex = 1;
+  correctionsCount = 0;
+  lastBeaconId = 'B1';
+  pulses = [];
+  tethers = [];
+  keyframes = [{ x: robot.x, y: robot.y }];
+  lastKeyframePos = { x: robot.x, y: robot.y };
+}
+
+resetSim();
+
+// UI references
+const btnPause = document.getElementById('btnPause');
+const btnReset = document.getElementById('btnReset');
+const sliderNoise = document.getElementById('sliderNoise');
+const sliderSpeed = document.getElementById('sliderSpeed');
+const sliderRays = document.getElementById('sliderRays');
+const sliderRad = document.getElementById('sliderRad');
+
+btnPause.onclick = () => {
+  paused = !paused;
+  btnPause.textContent = paused ? 'Resume' : 'Pause';
+};
+btnReset.onclick = resetSim;
+
+sliderNoise.oninput = () => document.getElementById('valNoise').textContent = parseFloat(sliderNoise.value).toFixed(1) + 'x';
+sliderSpeed.oninput = () => document.getElementById('valSpeed').textContent = parseFloat(sliderSpeed.value).toFixed(1) + 'x';
+sliderRays.oninput = () => document.getElementById('valRays').textContent = sliderRays.value;
+sliderRad.oninput = () => document.getElementById('valRad').textContent = sliderRad.value + ' px';
+
+// Ray-segment intersection helper
+function raySegmentIntersect(rx, ry, rdx, rdy, x1, y1, x2, y2) {
+  const sx = x2 - x1;
+  const sy = y2 - y1;
+  const denom = rdx * sy - rdy * sx;
+  if (Math.abs(denom) < 1e-8) return null;
+  const t = ((x1 - rx) * sy - (y1 - ry) * sx) / denom;
+  const u = ((x1 - rx) * rdy - (y1 - ry) * rdx) / denom;
+  if (t >= 0 && u >= 0 && u <= 1) {
+    return { t, x: rx + t * rdx, y: ry + t * rdy };
+  }
+  return null;
+}
+
+// Cast a single LiDAR ray occluded by walls and buildings
+function castRay(ox, oy, angle, maxDist) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let closest = { t: maxDist, x: ox + dx * maxDist, y: oy + dy * maxDist, hit: false };
+
+  // Outer arena walls
+  const edges = [
+    [16, 16, W - 16, 16],
+    [W - 16, 16, W - 16, H - 16],
+    [W - 16, H - 16, 16, H - 16],
+    [16, H - 16, 16, 16]
+  ];
+
+  for (const b of buildings) {
+    edges.push([b.x, b.y, b.x + b.w, b.y]);
+    edges.push([b.x + b.w, b.y, b.x + b.w, b.y + b.h]);
+    edges.push([b.x + b.w, b.y + b.h, b.x, b.y + b.h]);
+    edges.push([b.x, b.y + b.h, b.x, b.y]);
+  }
+
+  for (const [x1, y1, x2, y2] of edges) {
+    const hit = raySegmentIntersect(ox, oy, dx, dy, x1, y1, x2, y2);
+    if (hit && hit.t < closest.t) {
+      closest = { t: hit.t, x: hit.x, y: hit.y, hit: true };
+    }
+  }
+  return closest;
+}
+
+// Resolve circle-vs-AABB physical collisions so robot never enters buildings
+function resolveCollisions(entity) {
+  const r = entity.radius;
+  entity.x = Math.max(16 + r, Math.min(W - 16 - r, entity.x));
+  entity.y = Math.max(16 + r, Math.min(H - 16 - r, entity.y));
+
+  for (const b of buildings) {
+    const closestX = Math.max(b.x, Math.min(entity.x, b.x + b.w));
+    const closestY = Math.max(b.y, Math.min(entity.y, b.y + b.h));
+    const dx = entity.x - closestX;
+    const dy = entity.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < r * r) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const overlap = r - dist;
+      entity.x += (dx / dist) * overlap;
+      entity.y += (dy / dist) * overlap;
+    }
+  }
+}
+
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a < -Math.PI) a += 2 * Math.PI;
+  return a;
+}
+
+function gaussianNoise() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+let currentRays = [];
+
+function step(dt) {
+  const speedMult = parseFloat(sliderSpeed.value);
+  const noiseMult = parseFloat(sliderNoise.value);
+  const rayCount = parseInt(sliderRays.value, 10);
+  const beaconRadius = parseFloat(sliderRad.value);
+  const avoidEnabled = document.getElementById('chkAvoid').checked;
+
+  // Target waypoint navigation
+  const wp = waypoints[wpIndex];
+  const distToWp = Math.hypot(wp.x - robot.x, wp.y - robot.y);
+  if (distToWp < 28) {
+    wpIndex = (wpIndex + 1) % waypoints.length;
+  }
+
+  let desiredAngle = Math.atan2(wp.y - robot.y, wp.x - robot.x);
+
+  // Cast LiDAR rays around full 360 field of view
+  const maxRange = 175;
+  currentRays = [];
+  let avoidX = 0;
+  let avoidY = 0;
+  let hitCount = 0;
+
+  for (let i = 0; i < rayCount; i++) {
+    const relAngle = (i / rayCount) * Math.PI * 2 - Math.PI;
+    const worldAngle = robot.theta + relAngle;
+    const ray = castRay(robot.x, robot.y, worldAngle, maxRange);
+    currentRays.push(ray);
+    if (ray.hit) hitCount++;
+
+    // Reactive collision avoidance from forward-hemisphere obstacles
+    if (avoidEnabled && ray.hit && ray.t < 72 && Math.abs(relAngle) < Math.PI * 0.65) {
+      const strength = Math.pow((72 - ray.t) / 72, 2) * 3.2;
+      avoidX -= Math.cos(worldAngle) * strength;
+      avoidY -= Math.sin(worldAngle) * strength;
+    }
+  }
+
+  if (avoidEnabled && (Math.abs(avoidX) > 0.01 || Math.abs(avoidY) > 0.01)) {
+    const goalX = Math.cos(desiredAngle);
+    const goalY = Math.sin(desiredAngle);
+    desiredAngle = Math.atan2(goalY + avoidY, goalX + avoidX);
+  }
+
+  // Smooth steering update
+  const angleDiff = normalizeAngle(desiredAngle - robot.theta);
+  const turnRate = Math.max(-3.0, Math.min(3.0, angleDiff * 4.5));
+  const linearSpeed = 88 * speedMult;
+
+  const dTheta = turnRate * dt;
+  const ds = linearSpeed * dt;
+
+  // True physical motion
+  robot.theta = normalizeAngle(robot.theta + dTheta);
+  robot.x += Math.cos(robot.theta) * ds;
+  robot.y += Math.sin(robot.theta) * ds;
+  resolveCollisions(robot);
+
+  // Noisy dead-reckoning ghost integration (encoder + gyro bias/noise)
+  const gyroNoise = (0.28 * noiseMult * gaussianNoise() + 0.14 * noiseMult) * dt;
+  const wheelNoise = (14.0 * noiseMult * gaussianNoise() + 5.5 * noiseMult) * dt;
+  ghost.theta = normalizeAngle(ghost.theta + dTheta + gyroNoise);
+  ghost.x += Math.cos(ghost.theta) * (ds + wheelNoise);
+  ghost.y += Math.sin(ghost.theta) * (ds + wheelNoise);
+
+  // Record purple keyframe nodes along trajectory
+  if (Math.hypot(robot.x - lastKeyframePos.x, robot.y - lastKeyframePos.y) > 26) {
+    keyframes.push({ x: robot.x, y: robot.y });
+    if (keyframes.length > 90) keyframes.shift();
+    lastKeyframePos = { x: robot.x, y: robot.y };
+  }
+
+  // Check B1-B4 traverse survey control points for correction
+  let activeBeacon = 'None';
+  for (const b of beacons) {
+    const d = Math.hypot(robot.x - b.x, robot.y - b.y);
+    if (d <= beaconRadius) {
+      activeBeacon = b.id;
+      const errPx = Math.hypot(ghost.x - robot.x, ghost.y - robot.y);
+      if (errPx > 4) {
+        tethers.push({
+          gx: ghost.x,
+          gy: ghost.y,
+          rx: robot.x,
+          ry: robot.y,
+          bx: b.x,
+          by: b.y,
+          alpha: 1.0
+        });
+        pulses.push({ x: b.x, y: b.y, r: 8, maxR: beaconRadius + 24, alpha: 1.0 });
+        ghost.x = robot.x;
+        ghost.y = robot.y;
+        ghost.theta = robot.theta;
+        correctionsCount++;
+        lastBeaconId = b.id;
+      }
+    }
+  }
+
+  // Fade correction animations
+  for (let i = tethers.length - 1; i >= 0; i--) {
+    tethers[i].alpha -= dt * 1.1;
+    if (tethers[i].alpha <= 0) tethers.splice(i, 1);
+  }
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    pulses[i].r += dt * 75;
+    pulses[i].alpha -= dt * 1.2;
+    if (pulses[i].alpha <= 0) pulses.splice(i, 1);
+  }
+
+  // Update telemetry readouts
+  const driftMeters = Math.hypot(ghost.x - robot.x, ghost.y - robot.y) / PIXELS_PER_METER;
+  document.getElementById('statDrift').textContent = driftMeters.toFixed(2) + ' m';
+  document.getElementById('statCorr').textContent = correctionsCount;
+  document.getElementById('statBeacon').textContent = activeBeacon !== 'None' ? activeBeacon + ' (Active)' : 'Last: ' + lastBeaconId;
+  document.getElementById('statRays').textContent = hitCount + ' / ' + rayCount;
+}
+
+function drawGrid() {
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  // Outer arena border
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(16, 16, W - 32, H - 32);
+}
+
+function drawBuildings() {
+  for (const b of buildings) {
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 4);
+  }
+}
+
+function drawTraverseNetwork() {
+  if (!document.getElementById('chkTraverse').checked) return;
+  const beaconRadius = parseFloat(sliderRad.value);
+
+  // Purple boundary traverse lines connecting B1 -> B2 -> B3 -> B4 -> B1
+  ctx.save();
+  ctx.strokeStyle = '#a855f7';
+  ctx.shadowColor = 'rgba(168, 85, 247, 0.6)';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  beacons.forEach((b, idx) => {
+    if (idx === 0) ctx.moveTo(b.x, b.y);
+    else ctx.lineTo(b.x, b.y);
+  });
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // Connected purple keyframe trail
+  if (keyframes.length > 1) {
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    keyframes.forEach((k, i) => {
+      if (i === 0) ctx.moveTo(k.x, k.y);
+      else ctx.lineTo(k.x, k.y);
+    });
+    ctx.lineTo(robot.x, robot.y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#c084fc';
+    for (const k of keyframes) {
+      ctx.beginPath();
+      ctx.arc(k.x, k.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // B1-B4 Traverse Monument Nodes
+  for (const b of beacons) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, beaconRadius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.08)';
+    ctx.fill();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#a855f7';
+    ctx.fill();
+    ctx.strokeStyle = '#f3e8ff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f3e8ff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.id, b.x, b.y - 15);
+  }
+}
+
+function drawLidar() {
+  if (!document.getElementById('chkLidar').checked) return;
+  for (const ray of currentRays) {
+    ctx.beginPath();
+    ctx.moveTo(robot.x, robot.y);
+    ctx.lineTo(ray.x, ray.y);
+    ctx.strokeStyle = ray.hit ? 'rgba(34, 197, 94, 0.34)' : 'rgba(34, 197, 94, 0.12)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    if (ray.hit) {
+      ctx.beginPath();
+      ctx.arc(ray.x, ray.y, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#4ade80';
+      ctx.fill();
+    }
+  }
+}
+
+function drawGhostAndCorrections() {
+  // Animated yellow correction tethers & expanding beacon pulses
+  for (const p of pulses) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(250, 204, 21, ${p.alpha})`;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  for (const t of tethers) {
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = `rgba(250, 204, 21, ${t.alpha})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(t.gx, t.gy);
+    ctx.lineTo(t.rx, t.ry);
+    ctx.lineTo(t.bx, t.by);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (!document.getElementById('chkGhost').checked) return;
+
+  // Live error line between true robot and drifting ghost
+  const err = Math.hypot(ghost.x - robot.x, ghost.y - robot.y);
+  if (err > 3) {
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(robot.x, robot.y);
+    ctx.lineTo(ghost.x, ghost.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Translucent Odometry Ghost Robot
+  ctx.save();
+  ctx.translate(ghost.x, ghost.y);
+  ctx.rotate(ghost.theta);
+  ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+  ctx.strokeStyle = '#f43f5e';
+  ctx.setLineDash([3, 3]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, robot.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(robot.radius + 5, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = '#fda4af';
+  ctx.font = '600 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Ghost Est.', ghost.x, ghost.y + 23);
+}
+
+function drawRobot() {
+  ctx.save();
+  ctx.translate(robot.x, robot.y);
+  ctx.rotate(robot.theta);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, robot.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Forward heading pointer
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(robot.radius + 6, 0);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('True Robot', robot.x, robot.y - 16);
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (!paused) step(dt);
+
+  ctx.clearRect(0, 0, W, H);
+  drawGrid();
+  drawTraverseNetwork();
+  drawBuildings();
+  drawLidar();
+  drawGhostAndCorrections();
+  drawRobot();
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
