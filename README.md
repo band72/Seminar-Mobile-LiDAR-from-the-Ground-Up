@@ -90,8 +90,6 @@ All PDFs are compressed for download. The Reference Book, module PDFs and Projec
 
 Back matter ([`ch16_back.tex`](tex/ch16_back.tex)) includes answers to the in-text exercises, [hands-on labs](tex/ch16b_labs.tex), a [sample SOP and client accuracy agreement](tex/ch16c_sop.tex), an equation summary, a glossary and references. The front matter and "How to Use This Course" are in [`ch00_front.tex`](tex/ch00_front.tex).
 
-[![Trajectory Error](docs/supplementary/lio_sam_2d_physics_simulation.html)](https://github.com/band72/Seminar-Mobile-LiDAR-from-the-Ground-Up/upload/main/docs/supplementary/lio_sam_2d_physics_simulation.html)
-
 ## Repository layout
 
 <details>
